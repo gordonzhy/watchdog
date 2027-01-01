@@ -1,62 +1,57 @@
 # Watchdog · 智能体督办
 
-**让 Codex 在阶段结束后继续推进，省去一次次手动输入“继续”。**
+**复制一句话，让智能体自己接着做。**
 
-[English](README.md) · [操作指南](skills/agent-watchdog/references/operations.md) · [安全说明](SECURITY.md) · [MIT 许可证](LICENSE)
+[English](README.md) · [纯提示词技能](skills/agent-watchdog/SKILL.md) · [隐私与安全](SECURITY.md) · [MIT](LICENSE)
 
-Watchdog 监听本地 Codex 工作会话。每轮结束后，独立的只读判断会话对照目标、最近指令和验收证据，决定是否提醒继续、等待人工处理或结束督办。
+## 直接用，免安装
 
-当前为首个公开测试候选版本 `0.1.0-beta.1`。需要 Python 3.10 及以上版本，仅使用标准库。支持 POSIX 前台和 macOS 登录后台。实际督办还依赖兼容的本地 Codex CLI、daemon 和 JSONL 历史。暂不支持 Windows 和纯云端会话。本项目独立维护。
+把这段话发给正在工作的智能体。
 
-![离线演示中，工作会话恢复一次，并在验收报告就绪后结束](docs/demo.gif)
-
-## 先看离线演示
-
-解压后在仓库根目录执行。演示用临时数据模拟判断和投递，无需账号，不消耗模型额度。
-
-```sh
-python3 -B tools/demo.py
+```text
+请继续当前任务，先核对我最初的目标、后续要求和验收标准。每完成一个阶段，检查还缺什么，在已有授权范围内直接推进下一项，不用等我说“继续”。遇到阻塞，先做其他能做的事。全部完成时给出验收证据，确实无法推进时说明具体原因。遵守我的暂停和取消指令。只在当前会话内执行，不安装软件，不创建后台任务。
 ```
 
-你会看到工作会话执行中、模拟催办一次、缺少报告时等待、收到合格证据后结束四个阶段。配置了报告时，即使执行者和判断会话都声称工作完成，程序仍会核对报告。
+这段提示词能指导当前会话自主推进。会话彻底停下后，提示词本身无法把它唤醒。
 
-## 安装到一个项目
+## 经常用？让智能体帮你装
 
-```sh
-python3 -B tools/skill.py install /你的项目目录
+把仓库链接或发布包和下面这句话一起发给能读写项目文件的智能体。
+
+```text
+请从我提供的 Watchdog 仓库或压缩包中，把 agent-watchdog 的 SKILL.md 和 LICENSE 复制到当前项目的 .agents/skills/agent-watchdog/。只装纯提示词版，不运行脚本，不覆盖已有技能。完成后核对文件并告诉我如何调用。
 ```
 
-工具创建指向本地技能的软链接，不覆盖同名技能，也不会启动督办。保留本仓库目录，避免将本机软链接提交给团队。在目标项目开启新会话后，可直接说：
+在目标项目的新会话里说：
 
-> 用 $agent-watchdog 督办指定会话，目标是回归测试全部通过，禁止发布。启动前向我确认目标、只读判断会话和预算。最多催办 3 次，运行 1 小时，工作与判断合计最多 200 万 Token。
+> 用 $agent-watchdog 盯住会话〈ID〉。验收目标是回归测试全部通过。如果它中途停下且还有授权范围内的工作，提醒它继续。先向我确认预算。
 
-## 直接使用命令行
+智能体需要具备读取其他会话、发送消息和等待的能力。缺少能力时，它会说明限制。只装提示词版无需 Python。
 
-在仓库根目录执行。先用 `codex app-server daemon version` 核对服务状态。经授权后在空目录用 `codex -s read-only -a never` 建立独立判断会话，让它只回复 WAIT。核对权限并取得两个不同的本地会话 UUID。完整步骤见[操作指南](skills/agent-watchdog/references/operations.md)。
+## 需要离开电脑后继续督办？
 
-```sh
-W=skills/agent-watchdog/scripts/watch.py
-TARGET='工作会话 UUID'
-JUDGE='只读判断会话 UUID'
-python3 -B "$W" init "$TARGET" --judge "$JUDGE" --goal '回归全部通过，禁止发布' \
-  --max-nudges 3 --max-seconds 3600 --max-tokens 2000000
-python3 -B "$W" preview "$TARGET"
-python3 -B "$W" run "$TARGET"
+把这句话和仓库链接或完整发布包一起交给 Codex。
+
+```text
+请为当前项目安装 Watchdog 完整版，保留已有配置。检查后台运行条件，用会话〈ID〉作为工作会话。任务结束一轮时检查，另每 10 分钟复查。先向我确认目标、只读判断会话和最大预算，确认后再启动。启动后验证实际运行状态。全部操作由你完成，不要让我输命令。
 ```
 
-macOS 用户可用 install 代替 run 启动后台督办。前后台不要并行运行同一目标。每 2 秒检查新增历史，默认每 10 分钟复查。投递状态不明时需人工核对。可选 Git 提交与 [JSON 报告](examples/checks.json) 验收。
+| 能力 | 纯提示词版 | 后台版 |
+| --- | --- | --- |
+| 按目标自主推进 | 支持 | 支持 |
+| 监督另一个会话 | 取决于宿主工具和会话是否仍在运行 | 本地 Codex |
+| 监督会话退出后仍能催办 | 不支持 | 支持，机器需保持唤醒 |
+| 预算与去重 | 依赖宿主可见数据 | 持久记录、预警、按轮次去重 |
+| 运行条件 | 能读取提示词的智能体 | Python 3.10+、本地 Codex CLI 与兼容的会话记录 |
 
-**默认预算较大**，每个目标 10 亿 Token、24 小时、20 次催办。建议首次采用上例的小预算。到限后停止后续催办，已启动的工作仍可继续。预览可能单独消耗模型额度，预算无法保证实际账单上限。判断会话会留存近期消息及摘要，避免使用包含秘密的会话。
+后台版由智能体代为操作。macOS 支持登录后台，其他 POSIX 环境可前台运行。后台判断会话会留存近期消息与摘要。首次建议限制为 **1 小时、200 万 Token、3 次催办**。默认上限为 24 小时、10 亿 Token、20 次。到限后停止新催办，已在执行的工作仍可能继续。预算不保证实际账单上限。
 
-## 暂停、查看和卸载
+## 日常管理也只需要说话
 
-```sh
-python3 -B "$W" pause "$TARGET"
-python3 -B "$W" report "$TARGET"
-python3 -B "$W" stop "$TARGET"
-python3 -B "$W" status "$TARGET"
-```
+- **查看**　“看看 Watchdog 正在盯哪些任务，各还剩多少预算。”
+- **暂停**　“暂停这个任务的督办，保留进度。”
+- **恢复**　“核对剩余预算，等我确认后恢复督办。”
+- **停止**　“停止督办，核实已经停下，不要中断工作会话。”
+- **卸载**　“先停止本项目的督办，再移除 Watchdog 技能，保留我的记录和其他技能。”
 
-确认每个目标的 active 均为 false 后，执行 `python3 -B tools/skill.py uninstall /你的项目目录`。卸载只移除本工具创建的链接。停止不会撤回队列消息，私有记录保留在 `~/.agent-watchdog/`。
-
-[架构说明](docs/architecture.md) · [贡献指南](CONTRIBUTING.md) · [版本记录](CHANGELOG.md)
+[后台演示](docs/demo.gif) · [操作细节](skills/agent-watchdog/references/operations.md) · [架构](docs/architecture.md) · [贡献指南](CONTRIBUTING.md)

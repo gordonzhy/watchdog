@@ -2,7 +2,9 @@
 
 Watchdog can send another instruction to an existing worker. That worker retains its existing access. Limit supervision to trusted tasks you own or have explicit authorization to operate. Keep manual approval for irreversible actions. Test with a disposable task before unattended use.
 
-## Data flow
+Prompt-only mode runs within the host conversation. It has no independent process or durable ledger. The host controls its conversation history, permissions and available tools. Review shared content before using native cross-thread tools.
+
+## Optional runtime data flow
 
 - The local watcher reads Codex JSONL history, optional Git metadata and optional check reports. It sends the goal, recent user or forwarded messages, worker summaries and check outcomes to a dedicated judge through Codex. That content can reach the configured model provider and remain in session history.
 - The read-only preflight checks recorded sandbox settings. It cannot enforce tool restrictions at the provider or daemon. Read-only does not imply confidentiality. Use a dedicated environment, no unrelated tools and no cross-tenant sharing.

@@ -21,7 +21,10 @@ VERSION=0.1.0-beta.1
 mkdir -p dist
 git archive --format=zip --prefix=watchdog/ -o "dist/watchdog-$VERSION.zip" HEAD
 git archive --format=zip --prefix=agent-watchdog/ -o "dist/agent-watchdog-$VERSION.zip" HEAD:skills/agent-watchdog
-(cd dist && shasum -a 256 "watchdog-$VERSION.zip" "agent-watchdog-$VERSION.zip" > SHA256SUMS)
+git archive --format=zip --prefix=agent-watchdog/ -o "dist/watchdog-prompt-$VERSION.zip" HEAD:skills/agent-watchdog SKILL.md LICENSE
+(cd dist && shasum -a 256 "watchdog-$VERSION.zip" "agent-watchdog-$VERSION.zip" "watchdog-prompt-$VERSION.zip" > SHA256SUMS)
 ```
 
-Inspect both ZIP files after extraction. The standalone skill should include LICENSE, SKILL.md, UI metadata, the operator guide and all five Python files. Keep the source archive and checksums together. Publish only artifacts built from the tagged commit.
+Inspect all three ZIP files after extraction. The full standalone skill should include LICENSE, SKILL.md, UI metadata, the operator guide and all five Python files. Keep the source archive and checksums together. Publish only artifacts built from the tagged commit.
+
+The prompt-only archive must contain just SKILL.md and LICENSE. Check it in a clean directory with no runtime files present. Keep both README files usable without shell commands.

@@ -1,88 +1,57 @@
 # Watchdog
 
-**Stop typing “continue” after every milestone.**
+**Stop typing “continue” after every milestone. Paste one prompt into your coding agent.**
 
-[简体中文](README.zh-CN.md) · [Setup and controls](skills/agent-watchdog/references/operations.md) · [Security](SECURITY.md) · [MIT](LICENSE)
+[简体中文](README.zh-CN.md) · [Prompt-only skill](skills/agent-watchdog/SKILL.md) · [Security](SECURITY.md) · [MIT](LICENSE)
 
-Watchdog supervises a local Codex thread. When a turn ends, it asks a separate read-only session whether authorized work remains. It can send a fixed reminder, wait for a decision, or close the task. You set the limits before it starts.
+## Try it now, no installation
 
-**Public beta candidate · 0.1.0-beta.1.** Python 3.10+ with standard library only. POSIX foreground mode and optional macOS LaunchAgent. Live use requires a compatible local Codex CLI, daemon and JSONL history. No Windows or cloud-only support. This is an independent project.
-
-![Simulated worker resumes once and waits for the required report](docs/demo.gif)
-
-## Try it offline
-
-From the extracted repository, run the demo. It simulates the judge and delivery in a temporary directory. No account, network access or model usage required.
-
-```sh
-python3 -B tools/demo.py
-```
+Paste this into the session doing the work.
 
 ```text
-Worker is running                           task_started
-Work remains. Simulate one reminder         started
-Judge says done. Report is missing          evidence-required
-Report arrives. Both checks pass            DONE
-1 simulated reminder | 0 live Codex calls
+Continue the current task. Check my original goal, later instructions and acceptance criteria. After each milestone, identify what remains and proceed within the existing permissions without asking me to say “continue”. If blocked, finish any other authorized work. Show evidence when done or explain the specific blocker. Respect pauses and cancellations. Stay in this session. Do not install software or schedule background work.
 ```
 
-The worker can say “all checks passed” and the judge can agree. If you configured a test report, Watchdog still waits for the required evidence.
+This works while your agent is running. A prompt alone cannot restart a session after it exits.
 
-## Use it as a Codex skill
+## Save it as a skill
 
-Link the bundled skill to one trusted project. Keep this checkout in place. The link points to your machine, so exclude it from project commits. The installer refuses to overwrite an existing skill.
+Share this repository link or release archive with an agent that can edit your project. Send this message.
 
-```sh
-python3 -B tools/skill.py install /path/to/project
+```text
+Install the prompt-only Watchdog skill from the repository or archive I provided. Copy only the agent-watchdog SKILL.md and LICENSE into .agents/skills/agent-watchdog/ in my current project. Do not run scripts or overwrite an existing skill. Verify the files and tell me how to invoke it.
 ```
 
-Start a new Codex session in that project. The skill keeps its existing invocation name, **`$agent-watchdog`**.
+In a new project conversation, try this:
 
-> Use $agent-watchdog to supervise my worker until its regression tests pass. Do not publish anything. Show me the worker, judge and limits before starting. Allow at most three reminders over one hour and two million combined tokens.
+> Use $agent-watchdog to watch thread <ID> until its regression tests pass. If it stops while authorized work remains, remind it to continue. Confirm the budget with me first.
 
-The link only makes the skill available. It does not start supervision. To use without linking, follow the [CLI walkthrough](skills/agent-watchdog/references/operations.md).
+Watching another thread requires native tools to read, wait and send messages. Watchdog should explain any missing capabilities. No Python is needed for the prompt-only skill.
 
-## How it decides
+## Need it to keep watching after you leave?
 
-```mermaid
-flowchart LR
-    A[Worker ends a turn] --> B[Check instructions and evidence]
-    B --> C{Judge}
-    C -->|Work remains| D[Recheck state and limits]
-    D -->|Authorized| E[Queue one reminder]
-    E --> F[Observe next turn]
-    C -->|Blocked or stalled| G[Wait for new information]
-    C -->|Complete| H[Verify configured checks]
-    H -->|Passed| I[Close]
-    H -->|Missing| G
+Give Codex the repository link or full release archive with this request.
+
+```text
+Set up the full Watchdog skill in this project. Preserve existing settings. Check background support and watch thread <ID> at each turn end with a ten-minute fallback. Show me the goal, read-only judge and maximum budgets for approval before starting. Handle setup yourself and verify that the watcher is running.
 ```
 
-- **Wake on turn end.** Watchdog scans appended history every two seconds and checks again after ten minutes by default.
-- **Avoid duplicate reminders.** It records attempts before sending. Ambiguous delivery requires review. A new turn is evidence of activity, not proof of what triggered it.
-- **Keep control.** Pause or stop supervision, review events, and inspect separate budgets per worker. An optional Git check and a [JSON report](examples/checks.json) can gate completion.
-- **Know the boundary.** The judge sees recent messages and reports. It can be wrong. Watchdog cannot verify code quality independently or interrupt a worker that is already running.
+| Capability | Prompt only | Background runtime |
+| --- | --- | --- |
+| Work through milestones | Yes | Yes |
+| Watch another thread | While the host provides tools and keeps the supervisor active | Local Codex |
+| Continue watching after the supervisor chat exits | No | Yes, while the host stays awake |
+| Budgets and duplicate prevention | Limited to what the host exposes | Persistent accounting, alerts and turn tracking |
+| Requirements | An agent that reads instructions | Python 3.10+, local Codex CLI and compatible session history |
 
-## Start small
+The agent handles the runtime setup. macOS supports a login LaunchAgent. Other POSIX systems can run in the foreground. The judge retains recent messages and summaries. Try **1 hour, 2 million tokens and 3 attempts** first. The defaults are 24 hours, 1 billion tokens and 20 attempts. Limits prevent future reminders and cannot cap your bill or stop work in flight.
 
-| Limit per worker | Default | Suggested first trial |
-| --- | ---: | ---: |
-| Combined worker and judge tokens | 1,000,000,000 | 2,000,000 |
-| Elapsed time | 24 hours | 1 hour |
-| Reminder attempts | 20 | 3 |
+## Everyday controls
 
-The defaults are generous. Confirm the actual limits for each worker. Limits govern future reminders. They do not cap your bill or stop in-flight work. Previews may consume model tokens outside the budget. Check [data handling and permissions](SECURITY.md) before using real transcripts.
+- **Status** — “Show me the workers Watchdog is supervising and their remaining budgets.”
+- **Pause** — “Pause this watch and keep its progress.”
+- **Resume** — “Show remaining limits and wait for my approval before resuming.”
+- **Stop** — “Stop supervision and verify that it stopped. Leave the worker alone.”
+- **Remove** — “Stop this project's watches and remove Watchdog. Preserve my history and unrelated skills.”
 
-## Stop and remove
-
-Run from the repository root. Replace the UUID before running. Repeat for every worker. Check that `active` is false before unlinking.
-
-```sh
-TARGET='worker-uuid'
-python3 -B skills/agent-watchdog/scripts/watch.py stop "$TARGET"
-python3 -B skills/agent-watchdog/scripts/watch.py status "$TARGET"
-python3 -B tools/skill.py uninstall /path/to/project
-```
-
-Stopping leaves private records in `~/.agent-watchdog/`. Unlinking does not cancel a queued reminder or remove stored history.
-
-[Architecture](docs/architecture.md) · [Troubleshooting](skills/agent-watchdog/references/operations.md#troubleshooting) · [Contributing](CONTRIBUTING.md) · [Release notes](CHANGELOG.md) · [Release checklist](docs/releasing.md)
+[Background demo](docs/demo.gif) · [Operator guide](skills/agent-watchdog/references/operations.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Release checklist](docs/releasing.md)

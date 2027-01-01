@@ -1,6 +1,12 @@
-# Operator guide
+# Optional runtime · instructions for the agent
+
+Handle all commands yourself. For ordinary prompt-only use, follow SKILL.md and skip this guide. For authorized full setup, copy the complete skills/agent-watchdog folder from the trusted source to the project’s .agents/skills/agent-watchdog directory using native file operations. If upgrading the prompt edition, compare SKILL.md and LICENSE and preserve edits. Ask before replacing an unrelated installation. Verify the copied files. Installing the skill does not require an installer or start the service.
 
 Commands here run from the skill directory. From a repository checkout first run `cd skills/agent-watchdog`. Requires Python 3.10+ on POSIX. Background installation and desktop notifications require macOS.
+
+Before starting, installing a service, manually restarting, resuming or retrying, show each worker’s actual limits and obtain explicit approval. Reuse exact approval for the same request. Changes require new approval. Automatic recovery with unchanged limits needs no new prompt. Preview may spend tokens outside the supervised budget.
+
+Only GO permits a fixed reminder after fresh state, evidence and budget checks. Never forward arbitrary judge output. WAIT and STALLED hold the sample. PAUSE persists until authorized resume. DONE requires the configured evidence. CANCEL ends supervision without acceptance. Verify a new turn and actual progress after delivery.
 
 ## Before connecting
 
