@@ -4,7 +4,7 @@
 
 First public preview candidate for local Codex supervision.
 
-- Start with a pasteable prompt or the standalone Markdown skill. Background supervision is opt-in.
+- Install the standalone Markdown skill from the repository or release archive. Background supervision is opt-in.
 - Monitor turn boundaries, hold unchanged decisions and require separate worker and judge threads.
 - Confirm combined token, elapsed time and delivery limits. Preserve state across restarts.
 - Gate completion on optional Git history and named JSON checks.

@@ -1,26 +1,18 @@
 # Watchdog
 
-**Stop typing “continue” after every milestone. Paste one prompt into your coding agent.**
+Watchdog is a Codex skill that checks progress against your acceptance criteria and reminds an idle agent to continue when authorized work remains.
 
 [简体中文](README.zh-CN.md) · [Prompt-only skill](skills/agent-watchdog/SKILL.md) · [Security](SECURITY.md) · [MIT](LICENSE)
 
-## Try it now, no installation
-
-Paste this into the session doing the work.
-
-```text
-Continue the current task. Check my original goal, later instructions and acceptance criteria. After each milestone, identify what remains and proceed within the existing permissions without asking me to say “continue”. If blocked, finish any other authorized work. Show evidence when done or explain the specific blocker. Respect pauses and cancellations. Stay in this session. Do not install software or schedule background work.
-```
-
-This works while your agent is running. A prompt alone cannot restart a session after it exits.
-
-## Save it as a skill
+## Install Watchdog
 
 Share this repository link or release archive with an agent that can edit your project. Send this message.
 
 ```text
 Install the prompt-only Watchdog skill from the repository or archive I provided. Copy only the agent-watchdog SKILL.md and LICENSE into .agents/skills/agent-watchdog/ in my current project. Do not run scripts or overwrite an existing skill. Verify the files and tell me how to invoke it.
 ```
+
+## Use Watchdog
 
 In a new project conversation, try this:
 
