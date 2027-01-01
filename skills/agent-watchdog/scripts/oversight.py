@@ -398,6 +398,8 @@ def summary(root):
         remaining = max(0, total - state.get("tokens", 0) - state.get("judge_tokens", 0))
     return {
         "target": root.name,
+        "board_path": str(root / "TASK.md"),
+        "board_exists": (root / "TASK.md").is_file(),
         "active": active,
         "heartbeat": heartbeat,
         "stale": bool(active and heartbeat and time.time() - heartbeat > 300),

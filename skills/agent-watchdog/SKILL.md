@@ -25,6 +25,12 @@ Treat reminder rounds, token usage and elapsed time as independent caps per work
 
 Before starting, installing a service, manually restarting, resuming or retrying, present the target, goal, judge, interval (default 600 seconds), execution method, enabled and disabled limits and remaining budget. Wait for explicit approval unless already granted for those exact terms. Silence and a generic “continue” do not count. Changes require renewed approval. A limit stops future reminders. Active work may continue. Preserve consumed budgets across pauses and restarts.
 
+## Shared progress and handoff
+
+After setup and on progress requests, verify board_exists and return a clickable local link to board_path from status. Read TASK.md when starting, resuming or taking over. Check the plan, evidence, blockers, next steps and human notes against live instructions. Never infer authorization or acceptance from edits.
+
+Include the path when delegating new work. Ask workers to read the page at turn start and after context changes. At initial planning, milestones, plan changes, blockers and before ending each turn, maintain the native plan and report progress. Re-read the page before updating the handoff below the marker. Record evidence, decisions and next steps. Preserve human notes. Avoid credentials and private logs. Without file access use native plans and progress messages for capture, and have the manager maintain the handoff when available. For active workers use passive capture until the next authorized reminder. Never send an extra reminder just for bookkeeping.
+
 ## Start and manage
 
 1. Use the bundled entry point `scripts/watch.py` as documented. For unattended macOS operation install the LaunchAgent. On other POSIX systems use a supported foreground process and explain its lifetime. Do not promise persistence beyond that process. Supply the matching noninteractive budget confirmation only after approval.

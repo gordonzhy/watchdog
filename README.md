@@ -5,6 +5,7 @@
 Watchdog is a Codex skill that handles those routine nudges. It checks progress against the task’s acceptance criteria. If the agent has stopped and there’s still authorized work to do, Watchdog reminds it to continue in the original thread. New permissions and decisions still require human approval.
 
 - **Automatic progress checks** run after each turn and every 10 minutes by default. Active agents work uninterrupted.
+- **Shared task page** keeps the plan, progress, evidence and next steps in one local Markdown file across turns.
 - **Three independent budgets** give seven ways to combine reminder rounds, token usage and elapsed time.
 - **Natural language controls** let you install, start, pause and check progress from chat without typing shell commands.
 
@@ -47,6 +48,16 @@ Send this in the parent thread. Replace “Tester” with the actual name or ID.
 ```text
 Use $agent-watchdog to supervise the existing subagent “Tester” until it delivers a list of failing tests with reproduction steps. Recheck every 10 minutes. Limit only elapsed time and reminders to 30 minutes and 2 attempts. Confirm the target and budget with me first. Do not create another worker.
 ```
+
+## Progress and handoff
+
+Each worker gets a private [TASK.md (example)](examples/TASK.md) at initialization. Ask the manager to “Open this task’s progress page” for a local link. The default location is `~/.agent-watchdog/<worker ID>/TASK.md`.
+
+- **Automatic updates** show the goal, watch status, native plan and eight recent progress excerpts as the worker reports them, even during a turn. Without a plan the page shows a pending state.
+- **Handoff** records evidence, decisions, blockers and next steps. Regular reminders ask workers to read it first and update it at milestones, plan changes, blockers and turn end. Native plans and progress messages can still be captured without worker file access.
+- **Human notes** preserve context and feedback. Reload before editing and keep the separator intact. Use the conversation for scope changes, approvals and control requests.
+
+The page can contain sensitive data. It stays local, survives restarts and is archived with the task on reset. Existing services need to reload the updated runtime.
 
 ## Three independent budgets, seven combinations
 

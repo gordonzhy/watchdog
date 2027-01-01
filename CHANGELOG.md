@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-beta.5 — 2027-01-01
+
+- Create a private TASK.md per worker. Track plans and progress during active turns.
+- Preserve handoffs and human notes across checks and restarts. Include the page path in authorized reminders.
+- Expose board_path and board_exists in status, report and list. Archive the page on reset.
+
 ## 0.1.0-beta.4 — 2027-01-01
 
 - Combine any nonempty subset of reminder rounds, tokens and elapsed time with --limits. The first enabled cap reached stops new reminders.

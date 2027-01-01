@@ -144,6 +144,7 @@ class WatchTests(unittest.TestCase):
             cmd.return_value.returncode = 0
             self.assertEqual(watch.check(self.cfg, self.root), "started")
             self.assertEqual(cmd.call_args.args[0][1:4], ["queue", "--thread", "work"])
+            self.assertIn("~/.agent-watchdog/work/TASK.md", cmd.call_args.args[0][-2])
 
     def test_ambiguous_delivery(self):
         with (
@@ -687,6 +688,133 @@ class WatchTests(unittest.TestCase):
             ],
             ["budget-50%", "budget-80%", "budget-95%"],
         )
+
+    def board_event(self, kind, payload):
+        with self.path.open("a") as stream:
+            print(json.dumps({"type": kind, "payload": payload}), file=stream)
+
+    def test_board_created_per_worker_and_archived(self):
+        tid, root = self.cli_fixture()
+        page = root / "TASK.md"
+        self.assertIn("finish", page.read_text())
+        self.assertEqual(page.stat().st_mode & 0o077, 0)
+        self.assertEqual(watch.policy.summary(root)["board_path"], str(page))
+        _, other = self.cli_fixture()
+        self.assertNotIn(tid, (other / "TASK.md").read_text())
+        with patch.dict(os.environ, CODEX_HOME=str(self.root / ".codex")):
+            watch.main(["pause", tid])
+            self.assertIn("**paused**", page.read_text())
+            watch.main(["resume", tid, "--confirm-budget", "0:86400:20"])
+            self.assertNotIn("**paused**", page.read_text())
+            watch.main(["stop", tid])
+            self.assertIn("**stopped**", page.read_text())
+            watch.main(["reset", tid])
+        self.assertTrue(list((root.parent / "archive").glob("*/TASK.md")))
+
+    def test_board_tracks_live_plan_and_handoff(self):
+        self.cfg.update(budget_mode="time", since=1, interval=600)
+        watch.policy.save(self.root / "config.json", self.cfg)
+        page = self.root / "TASK.md"
+        self.event("task_started", "b")
+        plan = [{"step": "Build", "status": "completed"},
+                {"step": "Test", "status": "in_progress"}]
+        screens = []
+
+        def advance(_):
+            screens.append(page.read_text())
+            if len(screens) == 1:
+                with page.open("a") as f:
+                    print("Preserve my decision", file=f)
+                self.board_event("response_item", {
+                    "type": "function_call", "name": "update_plan",
+                    "arguments": json.dumps({"plan": plan}),
+                })
+                self.event("agent_message", "b", message="Testing branch")
+            elif len(screens) == 2:
+                self.event("agent_message", "b", message="Suite passed")
+            else:
+                self.event("task_complete", "b", last_agent_message="All verified")
+                if len(screens) > 4:
+                    self.fail("Watcher did not close")
+
+        with (
+            patch.object(watch.time, "sleep", side_effect=advance),
+            patch.object(watch, "classify", return_value="DONE"),
+            patch.object(watch.adapter, "deliver") as deliver,
+        ):
+            watch.monitor(self.cfg, self.root)
+        deliver.assert_not_called()
+        self.assertIn("1/2", screens[1])
+        self.assertIn("[x] Build", screens[1])
+        self.assertIn("Testing branch", screens[1])
+        self.assertIn("Suite passed", screens[2])
+        self.assertIn("**验收通过**", page.read_text())
+        self.assertIn("All verified", page.read_text())
+        self.assertIn("Preserve my decision", page.read_text())
+        self.assertNotIn("还剩一项", page.read_text())
+
+    def test_board_partial_resume_and_excluded_inputs(self):
+        sync = watch.task_board.sync
+        page = self.root / "TASK.md"
+        sync(self.root, self.cfg)
+        self.board_event("response_item", {"role": "user", "content": [{"text": "private user"}]})
+        self.board_event("response_item", {"type": "function_call_output", "output": "private tool"})
+        self.event("agent_message", message="Progress password=secretvalue")
+        with self.path.open("a") as f:
+            f.write('{"type":"event_msg","payload":{"type":"agent_message",')
+        sync(self.root, self.cfg)
+        self.assertNotIn("secretvalue", page.read_text())
+        self.assertNotIn("private", page.read_text())
+        with self.path.open("a") as f:
+            f.write('"message":"New milestone"}}\n')
+        for _ in range(2):
+            sync(self.root, self.cfg)
+        self.assertEqual(page.read_text().count("New milestone"), 1)
+
+    def test_board_does_not_overwrite_unrecognized_file(self):
+        page = self.root / "TASK.md"
+        page.write_text("Independent notes")
+        watch.task_board.sync(self.root, self.cfg)
+        self.assertEqual(page.read_text(), "Independent notes")
+        page.unlink()
+        page.symlink_to(self.path)
+        before = self.path.read_bytes()
+        watch.task_board.sync(self.root, self.cfg)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_board_is_bundled_with_installed_service(self):
+        tid, root = self.cli_fixture()
+        with (
+            patch.dict(os.environ, CODEX_HOME=str(self.root / ".codex")),
+            patch.object(watch.sys, "platform", "darwin"),
+            patch.object(watch.subprocess, "run"),
+        ):
+            watch.main(["install", tid, "--confirm-budget", "0:86400:20"])
+        self.assertEqual((root / "task_board.py").read_bytes(),
+                         Path(watch.task_board.__file__).read_bytes())
+
+    def test_board_keeps_latest_updates_and_excludes_reasoning(self):
+        for n in range(10):
+            self.event("agent_message", message=f"Progress item {n}")
+        self.board_event("response_item", {
+            "type": "message", "role": "assistant", "phase": "analysis",
+            "content": [{"type": "output_text", "text": "private text"}],
+        })
+        watch.task_board.sync(self.root, self.cfg)
+        page = (self.root / "TASK.md").read_text()
+        self.assertNotIn("private text", page)
+        self.assertNotIn("Progress item 1", page)
+        self.assertEqual(page.count("Progress item"), 8)
+        self.assertLess(page.index("Progress item 9"), page.index("Progress item 2"))
+
+    def test_board_reminder_filtered_from_user_history(self):
+        msg = watch.adapter.reminder("work", ".agent-watchdog")
+        self.assertIn("~/.agent-watchdog/work/TASK.md", msg)
+        for value in ("User goal", watch.adapter.REMINDER, msg):
+            self.board_event("response_item", {"role": "user", "content": [{"text": value}]})
+        self.event("task_complete", "b", last_agent_message="Phase 1")
+        self.assertEqual(watch.snapshot(self.path)[1]["users"], ["User goal"])
+        self.assertFalse(watch.adapter.is_reminder(msg + " Stop now"))
 
     def test_monitor_partial_start_and_stop(self):
         self.cfg.update(budget_mode="time", since=1, interval=600)

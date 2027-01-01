@@ -15,6 +15,7 @@ from pathlib import Path
 import codex_adapter as adapter
 import oversight as policy
 import supervision as sup
+import task_board
 from codex_adapter import changed, classify, locate, snapshot
 
 
@@ -132,6 +133,7 @@ def monitor(cfg, root):
         if (root / "stop").exists():
             return
         cfg = policy.activate(cfg, root)
+        task_board.sync(root, cfg)
         policy.audit(root, "RUN", version=2, config=policy.digest(cfg))
         stream.seek(0, 2)
         end = stream.tell()
@@ -146,7 +148,10 @@ def monitor(cfg, root):
                 policy.save(root / "heartbeat.json", {"at": int(time.time())})
                 heartbeat = time.monotonic() + 15
             try:
+                previous = stream.tell()
                 event = changed(stream)
+                if stream.tell() != previous:
+                    task_board.sync(root, cfg)
                 if (root / "wake").exists():
                     (root / "wake").unlink(missing_ok=True)
                     due = 0
@@ -159,6 +164,7 @@ def monitor(cfg, root):
             if result:
                 policy.thresholds(root, cfg)
                 policy.record(root, cfg, result)
+                task_board.sync(root, cfg)
                 print(time.strftime("%F %T"), result, flush=True)
                 due = time.monotonic() + cfg["interval"]
                 if result in (
@@ -174,6 +180,7 @@ def monitor(cfg, root):
                 remaining = cfg["started"] + cfg["max_seconds"] - time.time()
                 if remaining <= 0:
                     policy.record(root, cfg, "limit-time")
+                    task_board.sync(root, cfg)
                     return
                 time.sleep(min(remaining, 2))
             else:
@@ -420,7 +427,9 @@ def main(argv=None):
         root.mkdir(parents=True, exist_ok=True)
         with config.open("x") as file:
             json.dump(cfg, file, ensure_ascii=False)
+        task_board.sync(root, cfg)
         print(config)
+        print(root / "TASK.md")
         print(policy.describe(cfg))
         return
     if not config.exists():
@@ -439,6 +448,7 @@ def main(argv=None):
                 subprocess.run(["launchctl", "bootout", job], check=True)
             plist.unlink()
         policy.audit(root, "STOP_REQUEST")
+        task_board.sync(root, policy.load(config))
         print("Stop requested" if policy.running(root) else "Stopped")
         return
     cfg = policy.load(config)
@@ -458,6 +468,7 @@ def main(argv=None):
         (root / "pause").touch()
         (root / "wake").touch()
         policy.audit(root, "PAUSE")
+        task_board.sync(root, cfg)
         return
     if args.action == "reset":
         if policy.running(root) or plist.exists():
@@ -525,6 +536,7 @@ def main(argv=None):
             (root / "pause").unlink(missing_ok=True)
         (root / "wake").touch()
         policy.audit(root, args.action.upper())
+        task_board.sync(root, cfg)
         print(
             "Watcher notified"
             if policy.running(root)
@@ -546,7 +558,7 @@ def main(argv=None):
         with plist.open("xb") as f:
             plistlib.dump(agent(root, label, home, cfg), f)
         try:
-            for src in (__file__, policy.__file__, adapter.__file__, sup.__file__):
+            for src in (__file__, policy.__file__, adapter.__file__, sup.__file__, task_board.__file__):
                 shutil.copyfile(src, root / Path(src).name)
             subprocess.run(["launchctl", "bootstrap", domain, str(plist)], check=True)
         except Exception:

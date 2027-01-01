@@ -29,7 +29,7 @@ jobs:
           git archive --format=zip --prefix=agent-watchdog/ -o "$project/skill.zip" HEAD:skills/agent-watchdog
           unzip -q "$project/skill.zip" -d "$dest"
           cd "$dest/agent-watchdog"
-          for file in SKILL.md LICENSE agents/openai.yaml references/operations.md scripts/{watch,oversight,codex_adapter,supervision,test_watch}.py; do
+          for file in SKILL.md LICENSE agents/openai.yaml references/operations.md scripts/{watch,oversight,codex_adapter,supervision,task_board,test_watch}.py; do
             test -s "$file"
           done
           python -B scripts/watch.py --help

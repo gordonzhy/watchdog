@@ -6,10 +6,17 @@ A worker runs the task. A dedicated judge sees a small sample of its history. A 
 
 | Module | Responsibility |
 | --- | --- |
+| [task_board.py](../skills/agent-watchdog/scripts/task_board.py) | Local progress page and cross-turn handoff |
 | [watch.py](../skills/agent-watchdog/scripts/watch.py) | CLI, worker lock, event loop, state changes and macOS service |
 | [codex_adapter.py](../skills/agent-watchdog/scripts/codex_adapter.py) | Local history, turn boundaries, judge calls and delivery |
 | [oversight.py](../skills/agent-watchdog/scripts/oversight.py) | Evidence, token accounting, heartbeat summaries, alerts and consent records |
 | [supervision.py](../skills/agent-watchdog/scripts/supervision.py) | Stop and pause signals, durable delivery transitions, bounded retries |
+
+## Task page
+
+The watcher follows complete JSONL records using a separate cursor. It starts at the most recent turn in the last 16 MiB and reads at most that much per refresh. It accepts native update_plan steps and public assistant progress or final text. It skips user input, reasoning and tool results. Refreshes trigger no judge or queue calls.
+
+Watchdog preserves the editable suffix below the handoff marker. It serializes refreshes, compares the original content before atomic replacement and defers updates on conflicts. Reload before editing. The page cannot change decisions, authorization or acceptance criteria.
 
 ## Decision cycle
 

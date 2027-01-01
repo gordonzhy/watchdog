@@ -1,6 +1,6 @@
 # Watchdog operator guide
 
-The agent performs setup, operation and verification. Install the complete skill directory, including this guide, agents/openai.yaml, LICENSE, SKILL.md and scripts/{watch,codex_adapter,oversight,supervision,test_watch}.py. Compare the installed files with the trusted distribution. To migrate an earlier two-file installation, preserve edits, replace the old instructions and add the matching runtime from the same revision. Never mix revisions. If a local conflict cannot be resolved safely, report it. File installation alone does not register a service.
+The agent performs setup, operation and verification. Install the complete skill directory, including this guide, agents/openai.yaml, LICENSE, SKILL.md and scripts/{watch,codex_adapter,oversight,supervision,task_board,test_watch}.py. Compare the installed files with the trusted distribution. To migrate an earlier two-file installation, preserve edits, replace the old instructions and add the matching runtime from the same revision. Never mix revisions. If a local conflict cannot be resolved safely, report it. File installation alone does not register a service.
 
 Commands here run from the skill directory. From a repository checkout first run `cd skills/agent-watchdog`. Requires Python 3.10+ on POSIX. Background installation and desktop notifications require macOS.
 
@@ -79,6 +79,12 @@ Only literal true passes. Watchdog never runs commands from reports. Keep the pr
 ## Batch operation
 
 Run `python3 -B "$W" batch "$MANIFEST"` with a private JSON array of objects using init flag names with underscores, plus target. Use an array for require and a boolean for notify. Batch initializes sequentially. Earlier configs survive a later error. Check list before retrying. Approve and start workers separately. Shared judges serialize requests and retain history. Use them only within a single trust boundary.
+
+## Task page
+
+Initialization creates TASK.md beside config.json. Existing watches create it on their next start with the upgraded runtime. Check board_path and board_exists in status, report or list. Reset archives it with the task. Reinstall any managed service to load updated scripts.
+
+Keep the automatic section and `<!-- watchdog:handoff -->` marker intact. Only edit the handoff and human notes below it. If the marker is lost, back up the page and restore the marker. Symlinks and conflicting files block replacement. Check stderr for TASK.md update deferred.
 
 ## Controls and recovery
 
