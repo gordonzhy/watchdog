@@ -47,9 +47,28 @@ MAX_TOKENS = 1_000_000_000
 MAX_SECONDS = 24 * 3600
 
 
+DIMENSIONS = ("tokens", "time", "rounds")
+
+
+def parse_dimensions(value):
+    items = [part.strip() for part in value.split(",")]
+    if not set(items) <= set(DIMENSIONS) or len(set(items)) != len(items):
+        raise ValueError("Select distinct limits from tokens,time,rounds")
+    return [key for key in DIMENSIONS if key in items]
+
+
 def limits(cfg):
     mode = cfg.get("budget_mode", "both")
-    if mode not in ("tokens", "time", "both"):
+    if mode == "custom":
+        selection = cfg.get("limits")
+        if not isinstance(selection, list) or not all(isinstance(k, str) for k in selection):
+            raise ValueError("Expected a list of limits")
+        enabled = parse_dimensions(",".join(selection))
+    elif mode in ("tokens", "time", "both"):
+        # Existing configurations always included reminder attempts.
+        enabled = {"tokens": ("tokens", "rounds"), "time": ("time", "rounds"),
+                   "both": DIMENSIONS}[mode]
+    else:
         raise ValueError("Invalid budget mode")
 
     def cap(key, default):
@@ -61,10 +80,15 @@ def limits(cfg):
         return value
 
     return (
-        0 if mode == "time" else cap("max_tokens", MAX_TOKENS),
-        0 if mode == "tokens" else cap("max_seconds", MAX_SECONDS),
-        cap("max_nudges", 20),
+        cap("max_tokens", MAX_TOKENS) if "tokens" in enabled else 0,
+        cap("max_seconds", MAX_SECONDS) if "time" in enabled else 0,
+        cap("max_nudges", 20) if "rounds" in enabled else 0,
     )
+
+
+def rounds_exhausted(cfg, state):
+    cap = cfg.get("max_nudges", 20)
+    return bool(cap and state.get("count", 0) >= cap)
 
 
 def confirmation(cfg):
@@ -73,6 +97,7 @@ def confirmation(cfg):
 
 def describe(cfg):
     count, seconds, nudges = limits(cfg)
+    rounds = str(nudges) if nudges else "off"
     token_text = f"{count:,}" if count else "off"
     duration = (
         f"{seconds // 3600}h {seconds % 3600 // 60}m {seconds % 60}s"
@@ -81,7 +106,7 @@ def describe(cfg):
     )
     return (
         f"Target {cfg['target']} | Worker + judge tokens: {token_text} | "
-        f"Elapsed time: {duration} | Attempts: {nudges}. "
+        f"Elapsed time: {duration} | Reminder attempts: {rounds}. "
         "Limits stop future reminders. Active work can continue."
     )
 
@@ -385,6 +410,10 @@ def summary(root):
         "paused": (root / "pause").exists(),
         "attempts": state.get("count", 0),
         "max_nudges": count,
+        "remaining_rounds": max(0, count - state.get("count", 0)) if count else None,
+        "enabled_limits": [
+            key for key, cap in zip(DIMENSIONS, (total, seconds, count)) if cap
+        ],
         "delivery": state.get("delivery"),
         "target_tokens": None if unknown else state.get("tokens"),
         "target_unknown": unknown,
@@ -407,7 +436,9 @@ def thresholds(root, cfg):
     if not cfg.get("started"):
         return
     info = summary(root)
-    ratios = [info["attempts"] / info["max_nudges"]]
+    ratios = []
+    if info["max_nudges"]:
+        ratios.append(info["attempts"] / info["max_nudges"])
     if info["max_seconds"]:
         ratios.append(info["elapsed_seconds"] / info["max_seconds"])
     if info["max_tokens"]:

@@ -186,6 +186,80 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(agent["ProgramArguments"][-2:], ["run", ids[0]])
             self.assertFalse(agent["KeepAlive"]["SuccessfulExit"])
 
+    def test_all_seven_combinations_through_batch_and_launch_agent(self):
+        settings = {
+            "rounds": (0, 0, 20),
+            "tokens": (1000000000, 0, 0),
+            "time": (0, 86400, 0),
+            "rounds,time": (0, 86400, 20),
+            "tokens,rounds": (1000000000, 0, 20),
+            "time,tokens": (1000000000, 86400, 0),
+            "rounds,time,tokens": (1000000000, 86400, 20),
+        }
+        for selection, expected in settings.items():
+            with self.subTest(selection=selection):
+                tid, root = self.cli_fixture({"limits": selection})
+                cfg = watch.policy.load(root / "config.json")
+                self.assertEqual(watch.policy.limits(cfg), expected)
+                args = watch.agent(root, "test", self.root, cfg)["ProgramArguments"]
+                self.assertEqual(args[-3], ":".join(map(str, expected)))
+                if "tokens" in selection:
+                    self.append_usage(Path(cfg["source"]), 5)
+                active = watch.policy.activate(cfg, root)
+                self.assertEqual(watch.policy.limits(active), expected)
+                self.assertIsNone(watch.policy.budget(active, {}))
+                self.assertEqual(watch.policy.activate(cfg, root), active)
+                info = watch.policy.summary(root)
+                self.assertCountEqual(info["enabled_limits"], selection.split(","))
+                self.assertEqual(info["remaining_rounds"], expected[2] or None)
+                watch.policy.thresholds(root, active)
+
+    def test_invalid_combinations_and_disabled_overrides(self):
+        for value in ("", "rounds,rounds", "tokens,", "invalid", "none"):
+            with self.assertRaises(ValueError):
+                watch.policy.parse_dimensions(value)
+        for args in (["--limits", "tokens", "--max-nudges", "1"],
+                     ["--limits", "time", "--max-tokens", "1"],
+                     ["--limits", "rounds", "--max-seconds", "1"],
+                     ["--limits", "time", "--budget-mode", "both"]):
+            with self.assertRaises(SystemExit):
+                watch.main(["init", str(uuid.uuid4()), *args])
+
+    def test_no_implicit_twenty_attempt_limit(self):
+        self.cfg.update(budget_mode="custom", limits=["time"], since=1)
+        cfg = watch.policy.activate(self.cfg, self.root)
+        watch.policy.save(self.root / "progress.json", {"count": 20})
+        with (
+            patch.object(watch, "classify", return_value="GO"),
+            patch.object(watch.adapter, "deliver", return_value=0) as send,
+            patch.object(watch.adapter, "started_after", return_value=True),
+            patch.object(watch.time, "sleep"),
+        ):
+            self.assertEqual(watch.check(cfg, self.root), "started")
+            send.assert_called_once()
+        self.assertEqual(watch.policy.load(self.root / "progress.json")["count"], 21)
+
+    def test_rounds_only_stops_retries_in_the_same_turn(self):
+        self.cfg.update(budget_mode="custom", limits=["rounds"], max_nudges=1, since=1)
+        cfg = watch.policy.activate(self.cfg, self.root)
+        self.assertEqual(watch.policy.confirmation(cfg), "0:0:1")
+        self.assertFalse(watch.policy.confirm(cfg, "0:86400:1"))
+        with (
+            patch.object(watch, "classify", return_value="GO"),
+            patch.object(watch.adapter, "deliver", side_effect=FileNotFoundError) as send,
+            patch.object(watch.time, "sleep"),
+        ):
+            self.assertEqual(watch.check(cfg, self.root), "limit-nudges")
+            send.assert_called_once()
+
+    def test_disabled_rounds_do_not_trigger_alerts(self):
+        self.cfg.update(budget_mode="custom", limits=["time"], since=1)
+        watch.policy.save(self.root / "config.json", self.cfg)
+        cfg = watch.policy.activate(self.cfg, self.root)
+        watch.policy.save(self.root / "progress.json", {"count": 50})
+        watch.policy.thresholds(self.root, cfg)
+        self.assertFalse((self.root / "warning.json").exists())
+
     def test_modes_and_confirmation(self):
         policy = watch.policy
         with (
@@ -639,12 +713,12 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(events, ["partial", "WAIT"])
         self.assertFalse(watch.policy.running(self.root))
 
-    def cli_fixture(self):
+    def cli_fixture(self, budget=None):
         tid = str(uuid.uuid4())
         judge = str(uuid.uuid4())
         home = self.root / ".codex"
         folder = home / "sessions/2000/01/01"
-        folder.mkdir(parents=True)
+        folder.mkdir(parents=True, exist_ok=True)
         for key in (tid, judge):
             (folder / f"rollout-{key}.jsonl").write_text(
                 self.judge.read_text().replace("judge", key)
@@ -652,7 +726,7 @@ class WatchTests(unittest.TestCase):
         manifest = self.root / "manifest.json"
         watch.policy.save(
             manifest,
-            [{"target": tid, "judge": judge, "goal": "finish", "budget_mode": "time"}],
+            [{"target": tid, "judge": judge, "goal": "finish", **(budget or {"budget_mode": "time"})}],
         )
         with (
             patch.object(watch.shutil, "which", return_value="/bin/codex"),

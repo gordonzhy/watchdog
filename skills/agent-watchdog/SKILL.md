@@ -21,7 +21,7 @@ Check for an existing watcher. Reuse a dedicated idle read-only judge within the
 
 ## Configure and confirm
 
-Use per-worker limits. Default to both limits (1 billion combined worker and judge tokens, 24 elapsed hours). Tokens mode disables time. Time mode disables token accounting. All modes cap reminder attempts at 20 by default. A small trial uses 2 million tokens, one hour and three attempts. Never disable an unavailable counter without explicit approval.
+Treat reminder rounds, token usage and elapsed time as independent caps per worker. Use `--limits` with the exact requested subset of `rounds,tokens,time` (seven nonempty combinations). With no selection, propose all three defaults of 20 reminder attempts, 1 billion combined tokens and 24 elapsed hours. Only apply overrides to enabled dimensions. For example, “only one hour” means `--limits time --max-seconds 3600` with no round or token cap. A round is one delivery attempt, including failures and retries. Neither polling nor ordinary worker turns count. Never silently drop a cap if usage data is missing.
 
 Before starting, installing a service, manually restarting, resuming or retrying, present the target, goal, judge, interval (default 600 seconds), execution method, enabled and disabled limits and remaining budget. Wait for explicit approval unless already granted for those exact terms. Silence and a generic “continue” do not count. Changes require renewed approval. A limit stops future reminders. Active work may continue. Preserve consumed budgets across pauses and restarts.
 

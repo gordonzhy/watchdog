@@ -5,7 +5,7 @@
 Watchdog is a Codex skill that handles those routine nudges. It checks progress against the task’s acceptance criteria. If the agent has stopped and there’s still authorized work to do, Watchdog reminds it to continue in the original thread. New permissions and decisions still require human approval.
 
 - **Automatic progress checks** run after each turn and every 10 minutes by default. Active agents work uninterrupted.
-- **Three budget modes** limit tokens, elapsed time or both. Each task also has its own reminder cap.
+- **Three independent budgets** give seven ways to combine reminder rounds, token usage and elapsed time.
 - **Natural language controls** let you install, start, pause and check progress from chat without typing shell commands.
 
 [简体中文](README.zh-CN.md) · [Skill instructions](skills/agent-watchdog/SKILL.md) · [Security](SECURITY.md) · [MIT](LICENSE)
@@ -35,7 +35,7 @@ The management thread receives requests. The local process schedules checks, tra
 2. Replace `<A_ID>` and the goal in the example, then send the request to B.
 
 ```text
-Use $agent-watchdog to supervise thread <A_ID> at turn boundaries and every 10 minutes. The goal is to fix the failing tests and provide a passing full regression report. Use both limits with 2 million tokens, 1 hour and 3 reminder attempts. Configure a read-only judge, show the target, execution method and budget, then wait for approval before starting and verifying the process.
+Use $agent-watchdog to supervise thread <A_ID> at turn boundaries and every 10 minutes. The goal is to fix the failing tests and provide a passing full regression report. Set all three limits to 2 million tokens, 1 hour and 3 reminder attempts. Configure a read-only judge, show the target, execution method and budget, then wait for approval before starting and verifying the process.
 ```
 
 3. Approve the budget in B. The agent checks the target, process state and heartbeat after launch. Review deliverables in A. Use the worker ID in a project management conversation to check, pause or stop supervision.
@@ -45,20 +45,24 @@ Use $agent-watchdog to supervise thread <A_ID> at turn boundaries and every 10 m
 Send this in the parent thread. Replace “Tester” with the actual name or ID. The agent verifies local history and resume support. Temporary subagents accessible only through their parent are unsupported.
 
 ```text
-Use $agent-watchdog to supervise the existing subagent “Tester” until it delivers a list of failing tests with reproduction steps. Recheck every 10 minutes. Use time mode for 30 minutes with at most 2 reminder attempts. Confirm the target and budget with me first. Do not create another worker.
+Use $agent-watchdog to supervise the existing subagent “Tester” until it delivers a list of failing tests with reproduction steps. Recheck every 10 minutes. Limit only elapsed time and reminders to 30 minutes and 2 attempts. Confirm the target and budget with me first. Do not create another worker.
 ```
 
-## Three budget modes
+## Three independent budgets, seven combinations
 
-Choose a mode per worker. These defaults can be lowered before starting.
+Enable any one, any pair or all three limits per worker. All three apply by default. Before starting or resuming, the agent lists the active caps and disabled limits for approval.
 
-| Mode | Token limit | Elapsed time | Use case |
-| --- | ---: | ---: | --- |
-| Both `both` (default) | 1 billion | 24 hours | Control both usage and duration. The first limit reached stops reminders. |
-| Tokens only `tokens` | 1 billion | Off | Usage is measurable and duration is hard to predict. |
-| Time only `time` | Off | 24 hours | Tasks with a deadline or unreliable token counts |
+| Budget | Default cap | How it is measured |
+| --- | ---: | --- |
+| Reminder rounds | 20 rounds | Each delivery attempt counts, including failures, retries and uncertain results. Routine checks and the worker’s own turns do not count. |
+| Tokens | 1 billion | Combined worker and judge usage |
+| Elapsed time | 24 hours | Wall time from the first authorized start |
 
-**All three modes also cap reminder attempts at 20 per worker by default.** Confirm the actual limits before starting or resuming. In the first example, the third attempt exhausts the reminder budget even if only 15 minutes and 100,000 tokens have elapsed. A limit prevents new reminders. Active work can still consume tokens, so this cannot cap your bill.
+**The first enabled limit reached stops new reminders.** Active work can still consume tokens, so these limits cannot cap the bill.
+
+- **One limit** — “Only cap reminders at 5 rounds.” Tokens and time are unrestricted.
+- **Two limits** — “Only limit usage to 2 million tokens and elapsed time to 1 hour.” The 20-round cap does not apply.
+- **Three limits** — “Allow up to 3 reminders, 2 million tokens and 1 hour, whichever comes first.”
 
 The runtime counts the worker’s token increase plus observed judge usage from the first authorized start. Pauses, sleep and downtime count toward elapsed time. Restarts preserve usage. The highest usage ratio drives warnings at 50%, 80% and 95%. When crossing multiple thresholds at once, only the highest is recorded. Missing usage data blocks reminders when token limits are enabled.
 

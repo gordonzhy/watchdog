@@ -106,7 +106,7 @@ def check(cfg, root, dry=False):
         limit = policy.budget(cfg, state)
         if limit:
             return limit
-        if state.get("count", 0) >= cfg.get("max_nudges", 20):
+        if policy.rounds_exhausted(cfg, state):
             return "limit-nudges"
     if dry:
         return "preview-" + answer
@@ -215,6 +215,7 @@ def batch(file):
             "goal",
             "interval",
             "budget_mode",
+            "limits",
             "max_seconds",
             "max_tokens",
             "max_nudges",
@@ -271,7 +272,11 @@ def main(argv=None):
     parser.add_argument("--goal")
     parser.add_argument("--interval", type=int)
     parser.add_argument("--max-nudges", type=int)
-    parser.add_argument("--budget-mode", choices=["both", "tokens", "time"])
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--limits", type=policy.parse_dimensions,
+                       help="comma-separated subset of tokens,time,rounds (default all)")
+    group.add_argument("--budget-mode", choices=["both", "tokens", "time"],
+                       help="legacy selection, always includes rounds")
     parser.add_argument("--confirm-budget", metavar="TOKENS:SECONDS:NUDGES")
     parser.add_argument("--max-seconds", type=int)
     parser.add_argument("--max-tokens", type=int)
@@ -289,6 +294,7 @@ def main(argv=None):
                 args.max_tokens,
                 args.max_seconds,
                 args.budget_mode,
+                args.limits,
                 args.max_nudges,
                 args.goal,
                 args.judge,
@@ -344,6 +350,11 @@ def main(argv=None):
             args.budget_mode == "tokens" and args.max_seconds is not None
         ):
             parser.error("Budget options conflict with the selected mode")
+        if args.limits is not None:
+            values = (args.max_tokens, args.max_seconds, args.max_nudges)
+            for key, value in zip(policy.DIMENSIONS, values):
+                if value is not None and key not in args.limits:
+                    parser.error(f"Limit not selected: {key}")
         if args.interval is None:
             args.interval = 600
         cli = shutil.which("codex")
@@ -398,6 +409,9 @@ def main(argv=None):
             "source": str(locate(home, tid)),
             "home": str(home),
         }
+        if args.limits is not None:
+            cfg.update(budget_mode="custom", limits=args.limits)
+            cfg["max_tokens"], cfg["max_seconds"], cfg["max_nudges"] = policy.limits(cfg)
         if args.repo:
             cfg["repo"] = str(args.repo.resolve())
             cfg["base"] = policy.head(cfg["repo"])

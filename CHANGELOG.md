@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-beta.4 — 2027-01-01
+
+- Combine any nonempty subset of reminder rounds, tokens and elapsed time with --limits. The first enabled cap reached stops new reminders.
+- Keep all three defaults for unspecified budgets and preserve existing configurations and legacy confirmations.
+- Report enabled limits and remaining rounds. Ignore disabled dimensions in warnings and retries.
+
 ## 0.1.0-beta.3 — 2027-01-01
 
 - Reconcile delayed judge usage once when it can be attributed to the original call. Unverifiable usage still blocks reminders.

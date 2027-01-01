@@ -42,13 +42,21 @@ Only init accepts configuration options. Existing configs are never overwritten.
 
 ## Budgets
 
-| Mode passed to init | Default tokens | Default wall time | Default attempts |
-| --- | ---: | ---: | ---: |
-| both (default) | 1,000,000,000 | 86,400 s | 20 |
-| tokens | 1,000,000,000 | off | 20 |
-| time | off | 86,400 s | 20 |
+Use `--limits` on init to select the exact subset. Omit it for all three. For batch requests use the same comma-separated string in the limits field. A dash means disabled.
 
-Use --budget-mode with --max-tokens or --max-seconds for enabled dimensions. All modes cap attempts. Limits must be positive. The example above has the confirmation value `2000000:3600:3`. In automation, only pass the exact --confirm-budget value after the user approves it. A disabled dimension is represented by 0.
+| `--limits` | Token | Seconds | Reminder rounds | `--confirm-budget` |
+| --- | ---: | ---: | ---: | --- |
+| rounds | — | — | 20 | 0:0:20 |
+| tokens | 1,000,000,000 | — | — | 1000000000:0:0 |
+| time | — | 86400 | — | 0:86400:0 |
+| tokens,rounds | 1,000,000,000 | — | 20 | 1000000000:0:20 |
+| time,rounds | — | 86400 | 20 | 0:86400:20 |
+| tokens,time | 1,000,000,000 | 86400 | — | 1000000000:86400:0 |
+| tokens,time,rounds | 1,000,000,000 | 86400 | 20 | 1000000000:86400:20 |
+
+Set positive overrides for enabled dimensions only with --max-tokens, --max-seconds and --max-nudges. Each reminder delivery attempt counts as a round, including failures and retries. Checks and worker turns are free of the round cap. The first enabled limit reached stops new reminders. Only pass --confirm-budget after explicit approval of the actual caps. Use 0 for disabled dimensions. The first-run example uses `2000000:3600:3`.
+
+Legacy --budget-mode values tokens and time still include rounds. The legacy both value includes all three. Existing configurations retain their original caps. Use --limits for new watches. The two options are mutually exclusive.
 
 Status, report and list refresh worker usage even during a pause. Read remaining_tokens before confirming resume or retry. A null balance is unavailable or inapplicable. If target_unknown or judge_unknown is true, do not report the last snapshot as current.
 

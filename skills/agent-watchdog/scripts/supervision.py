@@ -46,7 +46,7 @@ def send(cfg, root, state, data, fp, adapter, offset, proof):
             reason = "changed"
         if not reason and path.stat().st_size != offset:
             reason = "changed"
-        if not reason and state.get("count", 0) >= cfg.get("max_nudges", 20):
+        if not reason and policy.rounds_exhausted(cfg, state):
             reason = "limit-nudges"
         if reason:
             return reason

@@ -11,7 +11,7 @@
     "target": "<worker B UUID>",
     "judge": "<separate judge UUID>",
     "goal": "Review the documentation and report broken links.",
-    "budget_mode": "time",
+    "limits": "time,rounds",
     "max_seconds": 1800,
     "max_nudges": 2
   }
