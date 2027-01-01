@@ -1,8 +1,12 @@
 # Watchdog
 
-Watchdog is a Codex skill managed through natural language. The agent installs, configures and controls a local process that checks progress at turn boundaries and every 10 minutes by default. If an idle worker has authorized work left, the process reminds it to continue in the original thread.
+**“Should I continue?” When an agent stops halfway through a task to ask that question dozens of times a day, you’re still tied to your desk.**
 
-Set **token limits, elapsed time limits or both**, plus a separate reminder cap for each worker.
+Watchdog is a Codex skill that handles those routine nudges. It checks progress against the task’s acceptance criteria. If the agent has stopped and there’s still authorized work to do, Watchdog reminds it to continue in the original thread. New permissions and decisions still require human approval.
+
+- **Automatic progress checks** run after each turn and every 10 minutes by default. Active agents work uninterrupted.
+- **Three budget modes** limit tokens, elapsed time or both. Each task also has its own reminder cap.
+- **Natural language controls** let you install, start, pause and check progress from chat without typing shell commands.
 
 [简体中文](README.zh-CN.md) · [Skill instructions](skills/agent-watchdog/SKILL.md) · [Security](SECURITY.md) · [MIT](LICENSE)
 
