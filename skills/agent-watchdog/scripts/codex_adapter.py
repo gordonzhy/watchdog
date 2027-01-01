@@ -166,6 +166,7 @@ def classify(cfg, data):
         ):
             return "limit-time"
         out = Path(folder) / "result"
+        checkpoint = None
         try:
             subprocess.run(
                 [
@@ -186,8 +187,21 @@ def classify(cfg, data):
                 timeout=180,
                 check=True,
             )
+            # Capture the boundary while holding the shared judge lock, before
+            # polling. A delayed usage event can arrive during or after polling.
+            if cfg.get("max_tokens"):
+                stat = judge.stat()
+                checkpoint = {
+                    "judge": cfg["judge"],
+                    "path": str(judge),
+                    "file": [stat.st_dev, stat.st_ino],
+                    "offset": stat.st_size,
+                    "before": before,
+                }
         finally:
             after = policy.tokens(judge)
+            if checkpoint and (after is None or after == before):
+                data["judge_checkpoint"] = checkpoint
             if before is not None and after == before:
                 for _ in range(5):
                     time.sleep(0.2)

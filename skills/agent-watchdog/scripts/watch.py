@@ -75,6 +75,8 @@ def check(cfg, root, dry=False):
                 delta = sample["judge_delta"]
                 if delta is None:
                     state["judge_unknown"] = True
+                    if "judge_checkpoint" in sample:
+                        state["judge_checkpoint"] = sample["judge_checkpoint"]
                 else:
                     state["judge_tokens"] = state.get("judge_tokens", 0) + delta
                 policy.save(progress, state)
@@ -460,6 +462,14 @@ def main(argv=None):
     if args.action in ("run", "install") and policy.running(root):
         parser.error("A watcher is already running")
     if args.action in ("run", "install", "resume", "retry"):
+        if args.action in ("resume", "retry") and policy.limits(cfg)[0]:
+            info = policy.summary(root)
+            if info["judge_unknown"] or info["target_unknown"]:
+                parser.error("Token usage unresolved. Verify usage before resuming.")
+            if info["remaining_tokens"] is not None:
+                print("Remaining tokens:", info["remaining_tokens"], flush=True)
+                if not info["remaining_tokens"]:
+                    parser.error("Token budget exhausted")
         if not policy.confirm(cfg, args.confirm_budget):
             parser.error(
                 "Budget confirmation missing or mismatched. Watchdog did not start"

@@ -131,6 +131,73 @@ def activate(cfg, root, preview=False):
     return cfg
 
 
+def reconcile_judge(cfg, state):
+    """Credit a late count once, never borrowing usage from a later judge call."""
+    pending = state.get("judge_checkpoint")
+    if not pending or pending["judge"] != cfg.get("judge"):
+        return
+    try:
+        with Path(pending["path"]).open("rb") as stream:
+            stat = os.fstat(stream.fileno())
+            if [stat.st_dev, stat.st_ino] != pending["file"]:
+                return
+            size = stat.st_size - pending["offset"]
+            if not 0 < size <= 16 * 1024 * 1024:
+                return
+            stream.seek(pending["offset"])
+            # A partial line at the checkpoint may have since been completed.
+            if stream.tell():
+                stream.seek(-1, os.SEEK_CUR)
+                if stream.read(1) != b"\n":
+                    stream.seek(max(0, pending["offset"] - 65536))
+                    prefix = stream.read(pending["offset"] - stream.tell())
+                    if b"\n" not in prefix:
+                        return
+                    stream.seek(pending["offset"] - len(prefix.rsplit(b"\n", 1)[1]))
+            end = stat.st_size
+            latest = pending["before"]
+            while stream.tell() < end:
+                line = stream.readline(end - stream.tell())
+                if not line.endswith(b"\n"):
+                    return
+                row = json.loads(line)
+                payload = row["payload"]
+                if row["type"] != "event_msg":
+                    break
+                kind = payload.get("type")
+                if kind == "task_complete":
+                    continue
+                if kind != "token_count":
+                    break
+                info = payload.get("info") or {}
+                total = (info.get("total_token_usage") or {}).get("total_tokens")
+                if type(total) is not int or total < latest:
+                    return
+                latest = total
+            if latest > pending["before"]:
+                state["judge_tokens"] = (
+                    state.get("judge_tokens", 0) + latest - pending["before"]
+                )
+                state.pop("judge_checkpoint")
+                state.pop("judge_unknown", None)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return
+
+
+def refresh_usage(cfg, state, baseline):
+    # Status uses an in-memory copy. Only the locked watcher saves progress.
+    if state.get("judge_unknown"):
+        reconcile_judge(cfg, state)
+    try:
+        now = tokens(cfg["source"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    if now is None or now < baseline + state.get("tokens", 0):
+        return False
+    state["tokens"] = now - baseline
+    return True
+
+
 def budget(cfg, state):
     if (
         cfg.get("max_seconds")
@@ -138,10 +205,8 @@ def budget(cfg, state):
     ):
         return "limit-time"
     if cfg.get("max_tokens"):
-        now = tokens(cfg["source"])
-        if now is None or now < cfg["baseline_tokens"] + state.get("tokens", 0):
+        if not refresh_usage(cfg, state, cfg["baseline_tokens"]):
             return "tokens-unknown"
-        state["tokens"] = now - cfg["baseline_tokens"]
         if state.get("judge_unknown"):
             return "judge-usage-unknown"
         if state["tokens"] + state.get("judge_tokens", 0) >= cfg["max_tokens"]:
@@ -294,10 +359,18 @@ def summary(root):
     state = load(root / "progress.json")
     status = load(root / "status.json")
     cfg = load(root / "config.json")
-    start = load(root / "baseline.json").get("started")
+    baseline = load(root / "baseline.json")
+    start = baseline.get("started")
     active = running(root)
     heartbeat = load(root / "heartbeat.json").get("at")
     total, seconds, count = limits(cfg)
+    initial = baseline.get("tokens", cfg.get("baseline_tokens"))
+    unknown = False
+    if total and initial is not None and not (root / "done").exists():
+        unknown = not refresh_usage(cfg, state, initial)
+    remaining = None
+    if total and initial is not None and not unknown and not state.get("judge_unknown"):
+        remaining = max(0, total - state.get("tokens", 0) - state.get("judge_tokens", 0))
     return {
         "target": root.name,
         "active": active,
@@ -313,7 +386,9 @@ def summary(root):
         "attempts": state.get("count", 0),
         "max_nudges": count,
         "delivery": state.get("delivery"),
-        "target_tokens": state.get("tokens"),
+        "target_tokens": None if unknown else state.get("tokens"),
+        "target_unknown": unknown,
+        "remaining_tokens": remaining,
         "judge_tokens": state.get("judge_tokens", 0),
         "judge_unknown": state.get("judge_unknown", False),
         "max_tokens": total,

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-beta.3 — 2027-01-01
+
+- Reconcile delayed judge usage once when it can be attributed to the original call. Unverifiable usage still blocks reminders.
+- Refresh worker usage during pauses and check the remaining token budget before resume or retry.
+
 ## 0.1.0-beta.2 — 2027-01-01
 
 - Ship one complete skill. The agent manages setup and controls through chat. The local runtime handles every ongoing watch.

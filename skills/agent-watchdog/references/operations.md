@@ -50,6 +50,8 @@ Only init accepts configuration options. Existing configs are never overwritten.
 
 Use --budget-mode with --max-tokens or --max-seconds for enabled dimensions. All modes cap attempts. Limits must be positive. The example above has the confirmation value `2000000:3600:3`. In automation, only pass the exact --confirm-budget value after the user approves it. A disabled dimension is represented by 0.
 
+Status, report and list refresh worker usage even during a pause. Read remaining_tokens before confirming resume or retry. A null balance is unavailable or inapplicable. If target_unknown or judge_unknown is true, do not report the last snapshot as current.
+
 The first authorized worker process establishes its baseline. Restarts and pauses preserve cumulative usage. Sleep and downtime count toward elapsed time. Token accounting uses the worker's total_tokens increase, including cached inputs, plus the judge's observed increase during each locked call. Other activity on the same judge can distort attribution. Missing or regressing usage blocks further reminders in token modes. Monitor changes at 50%, 80% and 95% in alerts.jsonl. Crossing several levels at once reports the highest. Add --notify to init for optional macOS notifications. Limits are checked at decision points. They cannot stop active work or impose a billing limit.
 
 ## Evidence gates
@@ -91,7 +93,7 @@ python3 -B "$W" stop "$TARGET"
 | Status or symptom | Next check |
 | --- | --- |
 | judge-unsafe or judge-busy | Check the judge's actual permissions and most recent completed turn. The lock waits up to 30 seconds. |
-| tokens-unknown or judge-usage-unknown | Inspect local usage events and confirm attribution before resuming. Preserve spent amounts. |
+| tokens-unknown or judge-usage-unknown | Check status again after the usage event arrives. The watcher reconciles attributable late counts on the next check. A replaced log, an intervening turn before the usage event or a legacy unknown without a checkpoint requires manual review. Never clear the flag or reset spent amounts. |
 | WAIT, STALLED, repeated-report | Inspect remaining work and update evidence. Use resume only when there is new information or explicit authorization. |
 | evidence-required | Check target, modification time, test names, boolean values and full HEAD. |
 | queued-unconfirmed or queue-unknown | Check the real queue, lock ownership and worker history. Do not resend on a guess. |

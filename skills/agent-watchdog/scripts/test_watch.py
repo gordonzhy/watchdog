@@ -405,6 +405,139 @@ class WatchTests(unittest.TestCase):
         self.event("token_count", info=None)
         self.assertIsNone(watch.policy.tokens(self.path))
 
+    @staticmethod
+    def append_usage(path, total):
+        payload = {
+            "type": "token_count",
+            "info": {"total_token_usage": {"total_tokens": total}},
+        }
+        with path.open("a") as stream:
+            print(json.dumps({"type": "event_msg", "payload": payload}), file=stream)
+
+    def usage_fixture(self):
+        tid, root = self.cli_fixture()
+        cfg = watch.policy.load(root / "config.json")
+        cfg.update(budget_mode="both", max_tokens=100)
+        watch.policy.save(root / "config.json", cfg)
+        worker = Path(cfg["source"])
+        judge = watch.locate(Path(cfg["home"]), cfg["judge"])
+        self.append_usage(worker, 1000)
+        self.append_usage(judge, 100)
+        home = patch.dict(os.environ, CODEX_HOME=cfg["home"])
+        home.start()
+        self.addCleanup(home.stop)
+        return tid, root, watch.policy.activate(cfg, root), worker, judge
+
+    def pending_usage(self):
+        fixture = self.usage_fixture()
+        _, root, cfg, _, _ = fixture
+
+        def fake(args, **kwargs):
+            Path(args[6]).write_text("GO")
+
+        with (
+            patch.object(watch.subprocess, "run", side_effect=fake),
+            patch.object(watch.time, "sleep"),
+            patch.object(watch.adapter, "deliver") as send,
+        ):
+            self.assertEqual(watch.check(cfg, root), "judge-usage-unknown")
+            send.assert_not_called()
+        return fixture
+
+    def test_late_judge_usage_resume_once(self):
+        tid, root, cfg, worker, judge = self.pending_usage()
+        self.append_usage(judge, 110)
+        self.append_usage(worker, 1020)
+        before = (root / "progress.json").read_bytes()
+        for _ in range(2):
+            self.assertEqual(watch.policy.summary(root)["remaining_tokens"], 70)
+        self.assertEqual((root / "progress.json").read_bytes(), before)
+        watch.main(["resume", tid, "--confirm-budget", "100:86400:20"])
+        with patch.object(watch, "classify", return_value="WAIT") as classify:
+            self.assertEqual(watch.check(cfg, root), "WAIT")
+            classify.assert_called_once()
+            self.assertEqual(watch.check(cfg, root), "WAIT")
+        saved = watch.policy.load(root / "progress.json")
+        self.assertEqual(saved["judge_tokens"], 10)
+        self.assertNotIn("judge_checkpoint", saved)
+        self.assertNotIn("judge_unknown", saved)
+
+    def test_judge_partial_line_and_multiple_counts(self):
+        _, root, cfg, _, judge = self.usage_fixture()
+        event = {"type": "token_count", "info": {"total_token_usage": {"total_tokens": 104}}}
+        line = json.dumps({"type": "event_msg", "payload": event})
+
+        def partial(args, **kwargs):
+            Path(args[6]).write_text("GO")
+            with judge.open("a") as stream:
+                stream.write(line[:12])
+
+        with patch.object(watch.subprocess, "run", side_effect=partial):
+            self.assertEqual(watch.check(cfg, root), "judge-usage-unknown")
+        self.assertTrue(watch.policy.summary(root)["judge_unknown"])
+        with judge.open("a") as stream:
+            print(line[12:], file=stream)
+        self.append_usage(judge, 112)
+        with judge.open("a") as stream:
+            print('{"type":"event_msg","payload":{"type":"task_started"}}', file=stream)
+        self.append_usage(judge, 150)
+        self.assertEqual(watch.policy.summary(root)["judge_tokens"], 12)
+
+    def test_judge_file_replacement_blocks_recovery(self):
+        _, root, cfg, _, judge = self.pending_usage()
+        judge.rename(judge.with_suffix(".old"))
+        self.append_usage(judge, 120)
+        self.assertEqual(watch.check(cfg, root), "judge-usage-unknown")
+
+    def test_late_judge_usage_hits_limit_before_classification(self):
+        _, root, cfg, _, judge = self.pending_usage()
+        self.append_usage(judge, 200)
+        with patch.object(watch, "classify") as classify:
+            self.assertEqual(watch.check(cfg, root), "limit-tokens")
+            classify.assert_not_called()
+        self.assertEqual(watch.policy.summary(root)["remaining_tokens"], 0)
+
+    def test_no_credit_for_new_judge_turn_or_legacy_unknown(self):
+        _, root, cfg, _, judge = self.pending_usage()
+        with judge.open("a") as stream:
+            event = {"type": "event_msg", "payload": {"type": "task_started"}}
+            print(json.dumps(event), file=stream)
+        self.append_usage(judge, 150)
+        self.assertEqual(watch.check(cfg, root), "judge-usage-unknown")
+        watch.policy.save(root / "progress.json", {"judge_unknown": True})
+        self.assertEqual(watch.check(cfg, root), "judge-usage-unknown")
+        self.assertIsNone(watch.policy.summary(root)["remaining_tokens"])
+
+    def test_paused_live_usage_and_exhausted_resume(self):
+        tid, root, cfg, worker, _ = self.usage_fixture()
+        watch.policy.save(root / "progress.json", {"tokens": 0, "judge_tokens": 5})
+        watch.main(["pause", tid])
+        self.append_usage(worker, 1040)
+        self.assertEqual(watch.policy.summary(root)["remaining_tokens"], 55)
+        self.append_usage(worker, 1120)
+        self.assertEqual(watch.check(cfg, root), "paused")
+        info = watch.policy.summary(root)
+        self.assertEqual((info["target_tokens"], info["remaining_tokens"]), (120, 0))
+        with (
+            patch.object(watch.policy, "confirm") as confirm,
+            self.assertRaises(SystemExit),
+        ):
+            watch.main(["resume", tid, "--confirm-budget", "100:86400:20"])
+        confirm.assert_not_called()
+        self.assertEqual(watch.sup.control(root), "paused")
+
+    def test_missing_or_regressing_worker_usage_is_not_a_balance(self):
+        _, root, cfg, worker, _ = self.usage_fixture()
+        watch.policy.save(root / "progress.json", {"tokens": 20})
+        self.append_usage(worker, 1010)
+        for _ in range(2):
+            info = watch.policy.summary(root)
+            self.assertTrue(info["target_unknown"])
+            self.assertIsNone(info["target_tokens"])
+            self.assertIsNone(info["remaining_tokens"])
+            self.assertEqual(watch.check(cfg, root), "tokens-unknown")
+            worker.unlink(missing_ok=True)
+
     def test_judge_budget(self):
         self.cfg.update(max_tokens=100, baseline_tokens=50)
         self.event("token_count", info={"total_token_usage": {"total_tokens": 140}})
