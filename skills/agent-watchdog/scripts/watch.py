@@ -142,6 +142,7 @@ def monitor(cfg, root):
             tail = stream.read()
             if not tail.endswith(b"\n"):
                 stream.seek(end - len(tail) + tail.rfind(b"\n") + 1)
+        board_version = None
         due = heartbeat = 0
         while not (root / "done").exists() and not (root / "stop").exists():
             if time.monotonic() >= heartbeat:
@@ -150,8 +151,14 @@ def monitor(cfg, root):
             try:
                 previous = stream.tell()
                 event = changed(stream)
-                if stream.tell() != previous:
+                try:
+                    board_stat = (root / "TASK.md").lstat()
+                    version = (board_stat.st_ino, board_stat.st_mtime_ns, board_stat.st_size)
+                except OSError:
+                    version = None
+                if stream.tell() != previous or version != board_version:
                     task_board.sync(root, cfg)
+                board_version = version
                 if (root / "wake").exists():
                     (root / "wake").unlink(missing_ok=True)
                     due = 0

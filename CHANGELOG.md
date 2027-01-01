@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-beta.6 — 2027-01-01
+
+- Make handoffs free-form and request a read and refresh every turn. Show a plan only when present and keep the latest three progress excerpts.
+- Enforce a 1000-line page on sync. Archive the original locally before shortening oversized content.
+
 ## 0.1.0-beta.5 — 2027-01-01
 
 - Create a private TASK.md per worker. Track plans and progress during active turns.

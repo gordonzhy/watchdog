@@ -84,7 +84,9 @@ Run `python3 -B "$W" batch "$MANIFEST"` with a private JSON array of objects usi
 
 Initialization creates TASK.md beside config.json. Existing watches create it on their next start with the upgraded runtime. Check board_path and board_exists in status, report or list. Reset archives it with the task. Reinstall any managed service to load updated scripts.
 
-Keep the automatic section and `<!-- watchdog:handoff -->` marker intact. Only edit the handoff and human notes below it. If the marker is lost, back up the page and restore the marker. Symlinks and conflicting files block replacement. Check stderr for TASK.md update deferred.
+Read the page at the start of every turn and update it before ending the turn. Below `<!-- watchdog:handoff -->`, use a task-specific format. Keep human notes under the optional Human notes heading. The automatic area displays only available plans and up to three recent progress excerpts.
+
+The 1000-line limit includes the automatic section and human notes. If exceeded, the next sync saves the original privately as TASK-history-*.md and links to it. The page retains both ends of a long handoff and preserves recognized human notes in full when they fit. Oversized notes are excerpted too. Review the linked original and rewrite a short, coherent handoff. An archive failure leaves the original untouched. If the marker is lost, back up the file and restore the marker. Check stderr for TASK.md update deferred.
 
 ## Controls and recovery
 

@@ -804,13 +804,102 @@ class WatchTests(unittest.TestCase):
         page = (self.root / "TASK.md").read_text()
         self.assertNotIn("private text", page)
         self.assertNotIn("Progress item 1", page)
-        self.assertEqual(page.count("Progress item"), 8)
-        self.assertLess(page.index("Progress item 9"), page.index("Progress item 2"))
+        self.assertEqual(page.count("Progress item"), 3)
+        self.assertLess(page.index("Progress item 9"), page.index("Progress item 7"))
+
+    def test_each_turn_rereads_free_form_notes_even_if_summary_repeats(self):
+        page = self.root / "TASK.md"
+        sync = watch.task_board.sync
+        sync(self.root, self.cfg)
+        self.assertNotIn("## 计划", page.read_text())
+        self.assertNotIn("阻塞与待决事项", page.read_text())
+        for turn, note in (("second", "## Draft\nA paragraph."), ("third", "| A | B |\n| - | - |\n| 1 | 2 |")):
+            top = page.read_text().partition(watch.task_board.MARK)[0]
+            page.write_text(top + watch.task_board.MARK + "\n" + note)
+            self.event("task_started", turn)
+            sync(self.root, self.cfg)
+            self.assertIn(turn + " task_started", page.read_text())
+            self.assertTrue(page.read_text().endswith(note))
+            self.event("task_complete", turn, last_agent_message="same result")
+            sync(self.root, self.cfg)
+            self.assertIn(turn + " task_complete", page.read_text())
+            self.assertTrue(page.read_text().endswith(note))
+
+    def test_idle_board_edit_is_compacted_without_an_extra_decision(self):
+        self.cfg.update(budget_mode="time", since=1, interval=600)
+        watch.policy.save(self.root / "config.json", self.cfg)
+        page = self.root / "TASK.md"
+        ticks = []
+
+        def edit(_):
+            ticks.append(True)
+            if len(ticks) == 2:
+                with page.open("a") as stream:
+                    stream.write("note\n" * 1001)
+            if len(ticks) == 3:
+                self.assertLessEqual(len(page.read_text().splitlines()), 1000)
+                self.assertIn("TASK-history-", page.read_text())
+                (self.root / "stop").touch()
+
+        with (
+            patch.object(watch.time, "sleep", side_effect=edit),
+            patch.object(watch, "classify", return_value="WAIT") as judge,
+            patch.object(watch.adapter, "deliver") as send,
+        ):
+            watch.monitor(self.cfg, self.root)
+        judge.assert_called_once()
+        send.assert_not_called()
+
+    def test_board_limit_includes_generated_section_and_preserves_exact_original(self):
+        page = self.root / "TASK.md"
+        sync = watch.task_board.sync
+        sync(self.root, self.cfg)
+        top = page.read_text().partition(watch.task_board.MARK)[0] + watch.task_board.MARK
+        human = "\n## 人工备注\nDo not lose this decision.\n"
+        exact = top + "\n" + "step\n" * (1000 - len((top + "\n" + human).splitlines())) + human
+        self.assertEqual(len(exact.splitlines()), 1000)
+        page.write_text(exact)
+        sync(self.root, self.cfg)
+        self.assertEqual(page.read_text(), exact)
+        self.assertFalse(list(self.root.glob("TASK-history-*.md")))
+        original = exact.replace("## 人工备注", "last step\n## 人工备注").encode()
+        page.write_bytes(original)
+        sync(self.root, self.cfg)
+        archive, = self.root.glob("TASK-history-*.md")
+        self.assertEqual(archive.read_bytes(), original)
+        self.assertEqual(archive.stat().st_mode & 0o077, 0)
+        self.assertIn(archive.name, page.read_text())
+        self.assertIn("last step", page.read_text())
+        self.assertTrue(page.read_text().endswith(human[1:]))
+        self.assertLessEqual(len(page.read_text().splitlines()), 1000)
+        self.event("task_started", "later")
+        sync(self.root, self.cfg)
+        self.assertIn(archive.name, page.read_text())
+        self.assertEqual(len(list(self.root.glob("TASK-history-*.md"))), 1)
+
+    def test_board_oversized_human_notes_and_failed_archive(self):
+        page = self.root / "TASK.md"
+        sync = watch.task_board.sync
+        sync(self.root, self.cfg)
+        with page.open("a") as stream:
+            stream.write("human decision\n" * 1300 + "latest note\n")
+        original = page.read_bytes()
+        with patch.object(watch.task_board.tempfile, "NamedTemporaryFile", side_effect=OSError):
+            sync(self.root, self.cfg)
+        self.assertEqual(page.read_bytes(), original)
+        sync(self.root, self.cfg)
+        self.assertLessEqual(len(page.read_text().splitlines()), 1000)
+        self.assertIn("latest note", page.read_text())
+        self.assertEqual(next(self.root.glob("TASK-history-*.md")).read_bytes(), original)
 
     def test_board_reminder_filtered_from_user_history(self):
         msg = watch.adapter.reminder("work", ".agent-watchdog")
         self.assertIn("~/.agent-watchdog/work/TASK.md", msg)
-        for value in ("User goal", watch.adapter.REMINDER, msg):
+        self.assertIn("1000", msg)
+        old = watch.adapter.REMINDER + "\n" + watch.adapter.OLD_HANDOFF.format(
+            path="~/.agent-watchdog/work/TASK.md"
+        )
+        for value in ("User goal", watch.adapter.REMINDER, old, msg):
             self.board_event("response_item", {"role": "user", "content": [{"text": value}]})
         self.event("task_complete", "b", last_agent_message="Phase 1")
         self.assertEqual(watch.snapshot(self.path)[1]["users"], ["User goal"])

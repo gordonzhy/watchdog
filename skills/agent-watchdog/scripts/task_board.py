@@ -12,6 +12,8 @@ from pathlib import Path
 import oversight as policy
 
 MARK = "<!-- watchdog:handoff -->"
+MAX_LINES = 1000
+RECENT = 3
 TAIL = 16 * 1024 * 1024
 
 
@@ -62,11 +64,11 @@ def observe(state, row):
         msg = p.get("message") if kind == "agent_message" else p.get("last_agent_message")
     else:
         return
-    text = clean(msg)
+    text = clean(msg, 200)
     history = state.setdefault("history", [])
     if text and (not history or history[-1][1] != text):
         history.append([stamp, text])
-        del history[:-8]
+        del history[:-RECENT]
 
 
 def collect(cfg, state):
@@ -118,7 +120,7 @@ def render(cfg, state, status):
     plan = state.get("plan", [])
     done = sum(kind == "completed" for _, kind in plan)
     pending = tr("等待工作会话更新", "Awaiting a worker update")
-    summary = f"{done}/{len(plan)}" if plan else pending
+    summary = f"{done}/{len(plan)}"
     if zh:
         status = {
             "configured": "已配置，未启动", "started": "已检测到新轮次",
@@ -133,42 +135,72 @@ def render(cfg, state, status):
     lines = [
         "# Watchdog · " + tr("任务进度", "Task progress"),
         "",
-        "## " + tr("目标与验收标准", "Goal and acceptance criteria"),
-        "",
         clean(cfg["goal"], 4000),
         "",
-        "- " + tr("工作会话", "Worker") + f" `{cfg['target']}`",
-        "- " + tr("最近督办状态", "Last watch status") + f" **{status}**",
-        "- " + tr("最近工作轮次", "Latest worker turn") + " " + state.get("turn", "—")
-        + " " + state.get("phase", ""),
-        "- " + tr("已尝试催办", "Reminder attempts") + f" {state['attempts']}",
-        "- " + tr("页面更新", "Page updated") + " " + state["updated"],
+        f"**{status}** · " + tr("催办", "Attempts") + f" {state['attempts']} · {state['updated']}",
         "",
-        "## " + tr("执行计划", "Execution plan") + " · " + summary,
-        "",
+        tr("工作会话", "Worker") + f" `{cfg['target']}` · "
+        + tr("轮次", "Turn") + " " + state.get("turn", "—") + " " + state.get("phase", ""),
     ]
-    if state.get("plan_at"):
-        lines += [state["plan_at"], ""]
-    for step, kind in plan:
-        prefix = "- [x] " if kind == "completed" else "- [ ] "
-        if kind == "in_progress":
-            prefix += tr("**进行中** ", "**In progress** ")
-        lines.append(prefix + step)
-    if len(plan) == 60:
-        lines += ["", tr("最多显示 60 步", "Up to 60 steps shown")]
-    lines += ["", "## " + tr("近期进展（工作会话自报）", "Recent worker updates"), ""]
-    lines += [f"- {stamp} {msg}" for stamp, msg in reversed(state.get("history", []))] or [pending]
-    lines += ["", "---", "", tr("上方由 Watchdog 自动更新。请在下方维护交接内容。",
-                                "Watchdog updates the section above. Edit the handoff below."), ""]
-    manual = tr(
-        "## 跨轮交接\n\n- 当前计划与下一步\n- 已完成事项与验收证据\n- 阻塞与待决事项\n\n## 人工备注",
-        "## Handoff\n\n- Current plan and next step\n- Completed work and evidence\n- Blockers and decisions needed\n\n## Human notes",
-    )
+    if plan:
+        lines += ["", "## " + tr("计划", "Plan") + " · " + summary, ""]
+        for step, kind in plan:
+            prefix = "- [x] " if kind == "completed" else "- [ ] "
+            if kind == "in_progress":
+                prefix += tr("**进行中** ", "**In progress** ")
+            lines.append(prefix + step)
+        if len(plan) == 60:
+            lines += ["", tr("最多显示 60 步", "Up to 60 steps shown")]
+    history = state.get("history", [])[-RECENT:]
+    if history:
+        lines += ["", "## " + tr("最新进展", "Latest updates"), ""]
+        lines += [f"- {stamp} {msg}" for stamp, msg in reversed(history)]
+    elif not plan:
+        lines += ["", pending]
+    lines += ["", "---", "", tr(
+        "每轮先读，结束前更新下方交接。按需组织，全文最多 1000 行。",
+        "Read first each turn. Refresh the handoff before finishing. Free format, 1000 lines total.",
+    ), ""]
+    manual = tr("## 交接\n\n## 人工备注", "## Handoff\n\n## Human notes")
     return "\n".join(lines) + MARK, "\n\n" + manual + "\n\n"
 
 
+def fit_page(root, top, notes, original, zh):
+    """Archive before shortening. Never discard or partially save the only copy."""
+    page = top + notes
+    if len(page.splitlines()) <= MAX_LINES:
+        return page
+    if original is None:
+        raise ValueError("oversized template")
+    # Back up the exact previous bytes before changing any editable text.
+    with tempfile.NamedTemporaryFile(
+        dir=root, prefix="TASK-history-", suffix=".md", delete=False
+    ) as archive:
+        archive.write(original)
+        archive.flush()
+        os.fsync(archive.fileno())
+    title = "完整历史" if zh else "Full history"
+    link = f"\n\n[{title}]({Path(archive.name).name})\n\n"
+    # Preserve human notes separately and keep both ends of free-form handoffs.
+    heading = re.search(r"(?mi)^##[ \t]+(?:人工备注|Human notes)[ \t]*\r?$", notes)
+    body, human = (notes[:heading.start()], notes[heading.start():]) if heading else (notes, "")
+
+    def shorten(text, keep):
+        rows = text.splitlines()
+        if len(rows) <= keep:
+            return text
+        return "\n".join(rows[:keep // 2] + ["", "…", ""] + rows[-(keep // 2):])
+
+    result = top + link + shorten(body, 40) + "\n\n" + human
+    if len(result.splitlines()) > MAX_LINES:
+        result = top + link + shorten(body, 40) + "\n\n" + shorten(human, 100)
+    if len(result.splitlines()) > MAX_LINES:
+        raise ValueError("cannot fit page")
+    return result
+
+
 def sync(root, cfg):
-    """Keep the editable suffix intact. Board failures must not break supervision."""
+    """Preserve edits or archive the full page before compacting an overflow."""
     path = root / "TASK.md"
     try:
         with (root / "board.lock").open("a") as lock:
@@ -192,9 +224,11 @@ def sync(root, cfg):
                     break
             if status == "paused" and not (root / "pause").exists():
                 status = "resume-requested"
+            state["layout"] = 2
             state["status"] = status
             state["attempts"] = policy.load(root / "progress.json").get("count", 0)
-            if old is not None and prior == policy.digest({k: v for k, v in state.items() if k != "offset"}):
+            if (old is not None and len(old.decode("utf-8").splitlines()) <= MAX_LINES
+                    and prior == policy.digest({k: v for k, v in state.items() if k != "offset"})):
                 policy.save(root / "board.json", state)
                 return
             state["updated"] = datetime.now().astimezone().isoformat(timespec="seconds")
@@ -204,8 +238,9 @@ def sync(root, cfg):
                 if text.count(MARK) != 1:
                     raise ValueError("missing or duplicate handoff marker")
                 notes = text.partition(MARK)[2]
+            page = fit_page(root, top, notes, old, bool(re.search(r"[\u4e00-\u9fff]", cfg["goal"])))
             with tempfile.NamedTemporaryFile(dir=root, delete=False) as tmp:
-                tmp.write((top + notes).encode())
+                tmp.write(page.encode())
             temp = Path(tmp.name)
             try:
                 if path.is_symlink() or (path.read_bytes() if path.exists() else None) != old:

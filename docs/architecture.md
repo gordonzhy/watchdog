@@ -16,7 +16,7 @@ A worker runs the task. A dedicated judge sees a small sample of its history. A 
 
 The watcher follows complete JSONL records using a separate cursor. It starts at the most recent turn in the last 16 MiB and reads at most that much per refresh. It accepts native update_plan steps and public assistant progress or final text. It skips user input, reasoning and tool results. Refreshes trigger no judge or queue calls.
 
-Watchdog preserves the editable suffix below the handoff marker. It serializes refreshes, compares the original content before atomic replacement and defers updates on conflicts. Reload before editing. The page cannot change decisions, authorization or acceptance criteria.
+Watchdog re-reads the page on worker events and local edits. It preserves the free-form suffix below the marker up to the 1000-line total. Before shortening an overflow it saves the full original in a private sibling file and links it from the page. It serializes refreshes, compares the original content before atomic replacement and defers updates on conflicts. Reload before editing. The page cannot change decisions, authorization or acceptance criteria.
 
 ## Decision cycle
 

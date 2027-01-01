@@ -53,9 +53,11 @@ Use $agent-watchdog to supervise the existing subagent “Tester” until it del
 
 Each worker gets a private [TASK.md (example)](examples/TASK.md) at initialization. Ask the manager to “Open this task’s progress page” for a local link. The default location is `~/.agent-watchdog/<worker ID>/TASK.md`.
 
-- **Automatic updates** show the goal, watch status, native plan and eight recent progress excerpts as the worker reports them, even during a turn. Without a plan the page shows a pending state.
-- **Handoff** records evidence, decisions, blockers and next steps. Regular reminders ask workers to read it first and update it at milestones, plan changes, blockers and turn end. Native plans and progress messages can still be captured without worker file access.
-- **Human notes** preserve context and feedback. Reload before editing and keep the separator intact. Use the conversation for scope changes, approvals and control requests.
+**Read the page before each turn and refresh it before the turn ends.** Adapt the handoff to the task. A test checklist, research findings with sources or one open debugging hypothesis can all work. Replace stale details with the current state and next step.
+
+Watchdog syncs the turn, up to three recent updates and any native plan. When file access is unavailable, the worker can still report through progress messages and native plans. Keep human notes below the marker. Confirm scope, approvals and control requests in the conversation.
+
+**Keep the whole page within 1,000 lines.** Aim for a short handoff and link to detailed evidence. On overflow, Watchdog first saves the exact original beside the page, then shortens the handoff and links to the archive.
 
 The page can contain sensitive data. It stays local, survives restarts and is archived with the task on reset. Existing services need to reload the updated runtime.
 

@@ -29,7 +29,9 @@ Before starting, installing a service, manually restarting, resuming or retrying
 
 After setup and on progress requests, verify board_exists and return a clickable local link to board_path from status. Read TASK.md when starting, resuming or taking over. Check the plan, evidence, blockers, next steps and human notes against live instructions. Never infer authorization or acceptance from edits.
 
-Include the path when delegating new work. Ask workers to read the page at turn start and after context changes. At initial planning, milestones, plan changes, blockers and before ending each turn, maintain the native plan and report progress. Re-read the page before updating the handoff below the marker. Record evidence, decisions and next steps. Preserve human notes. Avoid credentials and private logs. Without file access use native plans and progress messages for capture, and have the manager maintain the handoff when available. For active workers use passive capture until the next authorized reminder. Never send an extra reminder just for bookkeeping.
+Give the worker its path in the initial assignment. Every turn, including after a restart or context change, read TASK.md before acting. Re-read it before editing to preserve concurrent feedback. Refresh the handoff below the marker before every turn ends, including when blocked or finished. If nothing changed, say why and what would unblock progress. Update important changes as they occur.
+
+Use whatever format best explains the task. Skip empty fields. Keep current facts and the next useful action, preserve human notes and replace obsolete details. Keep the entire page within 1000 lines, preferably a short screenful. Link long evidence and never include secrets. Check the saved page after editing. If file access fails, report the limitation and provide native plan updates and brief progress messages each turn. The manager should maintain the handoff when available. Never send extra reminders just for bookkeeping.
 
 ## Start and manage
 
