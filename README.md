@@ -1,51 +1,48 @@
 # Watchdog
 
-Watchdog is a Codex skill that checks progress against your acceptance criteria and reminds an idle agent to continue when authorized work remains. Limit tokens, elapsed time or both, with a separate reminder cap per worker.
+Watchdog is a Codex skill managed through natural language. The agent installs, configures and controls a local process that checks progress at turn boundaries and every 10 minutes by default. If an idle worker has authorized work left, the process reminds it to continue in the original thread.
 
-[简体中文](README.zh-CN.md) · [Prompt-only skill](skills/agent-watchdog/SKILL.md) · [Security](SECURITY.md) · [MIT](LICENSE)
+Set **token limits, elapsed time limits or both**, plus a separate reminder cap for each worker.
+
+[简体中文](README.zh-CN.md) · [Skill instructions](skills/agent-watchdog/SKILL.md) · [Security](SECURITY.md) · [MIT](LICENSE)
 
 ## Install Watchdog
 
-Open Codex in your project and send this message.
+Open Codex in the target project and send this request. The agent handles the commands.
 
 ```text
-Install the prompt-only Watchdog skill from https://github.com/gordonzhy/watchdog in this project. Copy only SKILL.md and LICENSE from skills/agent-watchdog/ into .agents/skills/agent-watchdog/. Do not run repository scripts or overwrite an existing skill. Verify the files and tell me how to invoke it.
+Install Watchdog from https://github.com/gordonzhy/watchdog in this project. Copy the entire skills/agent-watchdog/ directory into .agents/skills/agent-watchdog/. Preserve existing settings and local edits. Check and configure the environment, report readiness and leave supervision stopped.
 ```
+
+Installation and activation are separate. For an older installation containing only SKILL.md and LICENSE, use the same request to add the runtime and update the instructions. Invoke `$agent-watchdog` in a new project conversation after installation.
 
 ## Supervision modes and thread roles
 
 | Use case | Where to send the instruction | Task owner |
 | --- | --- | --- |
-| Cross-thread supervision (recommended) | New supervisor thread B, specifying the ID of A | Original worker thread A with its existing context |
-| Subagent supervision | Parent thread, specifying the subagent name or ID | Existing subagent |
-| Progress checks within a thread | Current thread | Current thread while active |
+| Cross-thread supervision (recommended) | New management thread B, specifying the ID of A | Original worker thread A with its existing context |
+| Subagent supervision | Parent thread, specifying the existing subagent | A subagent with independent local history and support for resume by ID |
 
-The prompt edition needs no Python. The supervisor must stay active and be able to read the worker, wait and send messages. Some hosts can only contact their own subagents. An ID alone cannot grant access to another thread. For supervision after the chat ends, see the background option below.
+The management thread receives requests. The local process schedules checks, tracks budgets and delivers reminders. A dedicated read-only judge assesses progress using recent messages, summaries and acceptance evidence. The judge retains this information and can be reused across checks within the same trust boundary.
 
 ### Cross-thread supervision
 
-1. Get the ID of the original thread A and keep it open. If needed, ask A for its current thread ID.
-2. Open supervisor thread B in the same project. Replace `<A_ID>` and the goal in the example, then send the request to B.
+1. Get the ID of worker thread A and open management thread B in the same project.
+2. Replace `<A_ID>` and the goal in the example, then send the request to B.
 
 ```text
-Use $agent-watchdog to check thread <A_ID> every 10 minutes. The goal is to fix the failing tests and provide a passing full regression report. Leave it alone while active. When idle with authorized work left, remind it in the original thread. Use both limits with 2 million tokens, 1 hour and 3 reminder attempts. Verify access, usage tracking, waiting and messaging. Show me the target and limits and wait for approval before starting.
+Use $agent-watchdog to supervise thread <A_ID> at turn boundaries and every 10 minutes. The goal is to fix the failing tests and provide a passing full regression report. Use both limits with 2 million tokens, 1 hour and 3 reminder attempts. Configure a read-only judge, show the target, execution method and budget, then wait for approval before starting and verifying the process.
 ```
 
-3. Approve the budget in B. Ask B for progress, pause or stop requests. Review the deliverables in A. After sending a reminder, B should verify that A actually started another turn. Supervision ends when the acceptance criteria are met.
+3. Approve the budget in B. The agent checks the target, process state and heartbeat after launch. Review deliverables in A. Use the worker ID in a project management conversation to check, pause or stop supervision.
 
 ### Subagent supervision
 
-Send this in the parent thread. Replace “Tester” with the actual name or ID. No extra supervisor thread is needed.
+Send this in the parent thread. Replace “Tester” with the actual name or ID. The agent verifies local history and resume support. Temporary subagents accessible only through their parent are unsupported.
 
 ```text
-Use $agent-watchdog to check the existing subagent “Tester” every 10 minutes until it delivers a list of failing tests with reproduction steps. Use time mode for 30 minutes with at most 2 reminder attempts. Confirm the target and budget with me first. Do not create a new subagent.
+Use $agent-watchdog to supervise the existing subagent “Tester” until it delivers a list of failing tests with reproduction steps. Recheck every 10 minutes. Use time mode for 30 minutes with at most 2 reminder attempts. Confirm the target and budget with me first. Do not create another worker.
 ```
-
-### Progress checks within a thread
-
-A thread can check its progress at each milestone while active. It cannot restart itself after it exits.
-
-> Use $agent-watchdog to check the acceptance list after each milestone and continue the remaining authorized work.
 
 ## Three budget modes
 
@@ -59,26 +56,14 @@ Choose a mode per worker. These defaults can be lowered before starting.
 
 **All three modes also cap reminder attempts at 20 per worker by default.** Confirm the actual limits before starting or resuming. In the first example, the third attempt exhausts the reminder budget even if only 15 minutes and 100,000 tokens have elapsed. A limit prevents new reminders. Active work can still consume tokens, so this cannot cap your bill.
 
-- **Prompt edition** relies on host counters. If token usage is unavailable, you can explicitly approve time mode. If the selected limits cannot be enforced, only a one-time assessment is available.
-- **Background runtime** counts the worker’s token increase plus observed judge usage from the first authorized start. Pauses, sleep and downtime count toward elapsed time. Restarts preserve usage. The highest usage ratio drives warnings at 50%, 80% and 95%. When crossing multiple thresholds at once, only the highest is recorded.
+The runtime counts the worker’s token increase plus observed judge usage from the first authorized start. Pauses, sleep and downtime count toward elapsed time. Restarts preserve usage. The highest usage ratio drives warnings at 50%, 80% and 95%. When crossing multiple thresholds at once, only the highest is recorded. Missing usage data blocks reminders when token limits are enabled.
 
-## Background supervision
+## Runtime requirements and persistence
 
-Replace `<ID>` with the worker thread ID and send this to Codex.
+The agent checks Python 3.10+, the local Codex CLI, a running Codex daemon and readable local JSONL histories. Both worker and judge must be unarchived.
 
-```text
-Set up the full Watchdog skill from https://github.com/gordonzhy/watchdog in this project. Preserve existing settings. Check background support and watch thread <ID> at each turn end with a ten-minute fallback. Show me the goal, read-only judge and maximum budgets for approval before starting. Handle setup yourself and verify that the watcher is running.
-```
-
-| Capability | Prompt only | Background runtime |
-| --- | --- | --- |
-| Work through milestones | Yes | Yes |
-| Watch another thread | While the host provides tools and keeps the supervisor active | Local Codex |
-| Continue watching after the supervisor chat exits | No | Yes, while the host stays awake |
-| Budgets and duplicate prevention | Limited to what the host exposes | Persistent accounting, alerts and turn tracking |
-| Requirements | An agent that reads instructions | Python 3.10+, local Codex CLI and compatible session history |
-
-A local process schedules checks. A separate read-only judge assesses progress and retains recent messages and summaries. Reuse it within one trust boundary across checks. macOS supports a login LaunchAgent. On other POSIX systems keep the foreground process running.
+- **macOS** supports a login LaunchAgent. Once the service is verified, the management conversation can close. Keep the computer awake and the user logged in.
+- **Other POSIX systems** support a foreground process. It must stay running. Closing the terminal hosting it can interrupt supervision.
 
 ## Management commands
 

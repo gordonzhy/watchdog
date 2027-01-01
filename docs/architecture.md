@@ -1,6 +1,6 @@
 # How a reminder is delivered
 
-Prompt-only mode consists of the standalone [skill instructions](../skills/agent-watchdog/SKILL.md). Its lifetime and capabilities depend on the active host. The rest of this document describes the optional runtime.
+The managing agent follows the [skill instructions](../skills/agent-watchdog/SKILL.md) to configure and control one local watcher per worker. The process owns the schedule, state and budgets. On macOS a registered LaunchAgent can continue after the management chat closes.
 
 A worker runs the task. A dedicated judge sees a small sample of its history. A local process owns the decision to send a fixed reminder. Model text is never passed through as a shell command or a free-form instruction to the worker.
 

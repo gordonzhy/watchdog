@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-beta.2 — 2027-01-01
+
+- Ship one complete skill. The agent manages setup and controls through chat. The local runtime handles every ongoing watch.
+- Replace older two-file installations with the complete skill directory. Preserve settings and local edits.
+- Document eligible workers, the three budget modes and platform limits. The runtime code is unchanged.
+
 ## 0.1.0-beta.1 — 2027-01-01
 
 First public preview for local Codex supervision.

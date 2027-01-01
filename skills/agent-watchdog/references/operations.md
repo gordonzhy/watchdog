@@ -1,6 +1,6 @@
-# Optional runtime · instructions for the agent
+# Watchdog operator guide
 
-Handle all commands yourself. For ordinary prompt-only use, follow SKILL.md and skip this guide. For authorized full setup, copy the complete skills/agent-watchdog folder from the trusted source to the project’s .agents/skills/agent-watchdog directory using native file operations. If upgrading the prompt edition, compare SKILL.md and LICENSE and preserve edits. Ask before replacing an unrelated installation. Verify the copied files. Installing the skill does not require an installer or start the service.
+The agent performs setup, operation and verification. Install the complete skill directory, including this guide, agents/openai.yaml, LICENSE, SKILL.md and scripts/{watch,codex_adapter,oversight,supervision,test_watch}.py. Compare the installed files with the trusted distribution. To migrate an earlier two-file installation, preserve edits, replace the old instructions and add the matching runtime from the same revision. Never mix revisions. If a local conflict cannot be resolved safely, report it. File installation alone does not register a service.
 
 Commands here run from the skill directory. From a repository checkout first run `cd skills/agent-watchdog`. Requires Python 3.10+ on POSIX. Background installation and desktop notifications require macOS.
 

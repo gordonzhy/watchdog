@@ -20,6 +20,20 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -B skills/agent-watchdog/scripts/test_watch.py
       - run: python -B tools/demo.py
+      - name: Verify the complete skill archive
+        shell: bash
+        run: |
+          project="$(mktemp -d)"
+          dest="$project/.agents/skills"
+          mkdir -p "$dest"
+          git archive --format=zip --prefix=agent-watchdog/ -o "$project/skill.zip" HEAD:skills/agent-watchdog
+          unzip -q "$project/skill.zip" -d "$dest"
+          cd "$dest/agent-watchdog"
+          for file in SKILL.md LICENSE agents/openai.yaml references/operations.md scripts/{watch,oversight,codex_adapter,supervision,test_watch}.py; do
+            test -s "$file"
+          done
+          python -B scripts/watch.py --help
+          python -B scripts/test_watch.py
       - name: Check project installation and removal
         shell: bash
         run: |
