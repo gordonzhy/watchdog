@@ -6,10 +6,10 @@ Watchdog is a Codex skill that checks progress against your acceptance criteria 
 
 ## Install Watchdog
 
-Share this repository link or release archive with an agent that can edit your project. Send this message.
+Open Codex in your project and send this message.
 
 ```text
-Install the prompt-only Watchdog skill from the repository or archive I provided. Copy only the agent-watchdog SKILL.md and LICENSE into .agents/skills/agent-watchdog/ in my current project. Do not run scripts or overwrite an existing skill. Verify the files and tell me how to invoke it.
+Install the prompt-only Watchdog skill from https://github.com/gordonzhy/watchdog in this project. Copy only SKILL.md and LICENSE from skills/agent-watchdog/ into .agents/skills/agent-watchdog/. Do not run repository scripts or overwrite an existing skill. Verify the files and tell me how to invoke it.
 ```
 
 ## Use Watchdog
@@ -22,10 +22,10 @@ Watching another thread requires native tools to read, wait and send messages. W
 
 ## Need it to keep watching after you leave?
 
-Give Codex the repository link or full release archive with this request.
+Replace <ID> with the worker thread ID and send this to Codex.
 
 ```text
-Set up the full Watchdog skill in this project. Preserve existing settings. Check background support and watch thread <ID> at each turn end with a ten-minute fallback. Show me the goal, read-only judge and maximum budgets for approval before starting. Handle setup yourself and verify that the watcher is running.
+Set up the full Watchdog skill from https://github.com/gordonzhy/watchdog in this project. Preserve existing settings. Check background support and watch thread <ID> at each turn end with a ten-minute fallback. Show me the goal, read-only judge and maximum budgets for approval before starting. Handle setup yourself and verify that the watcher is running.
 ```
 
 | Capability | Prompt only | Background runtime |

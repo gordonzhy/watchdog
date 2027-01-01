@@ -6,10 +6,10 @@ Watchdog 是一个 Codex 技能。它按你的验收标准检查任务进度，�
 
 ## 安装 Watchdog
 
-把仓库链接或发布包和下面这句话一起发给能读写项目文件的智能体。
+在目标项目里打开 Codex，复制下面这段话发送即可。
 
 ```text
-请从我提供的 Watchdog 仓库或压缩包中，把 agent-watchdog 的 SKILL.md 和 LICENSE 复制到当前项目的 .agents/skills/agent-watchdog/。只装纯提示词版，不运行脚本，不覆盖已有技能。完成后核对文件并告诉我如何调用。
+请从 https://github.com/gordonzhy/watchdog 安装 Watchdog 纯提示词版。只把仓库 skills/agent-watchdog/ 下的 SKILL.md 和 LICENSE 复制到当前项目的 .agents/skills/agent-watchdog/。不要运行仓库脚本或覆盖已有技能。核对文件后告诉我如何调用。
 ```
 
 ## 使用 Watchdog
@@ -22,10 +22,10 @@ Watchdog 是一个 Codex 技能。它按你的验收标准检查任务进度，�
 
 ## 需要离开电脑后继续督办？
 
-把这句话和仓库链接或完整发布包一起交给 Codex。
+把下面的〈ID〉替换为工作会话 ID，再发给 Codex。
 
 ```text
-请为当前项目安装 Watchdog 完整版，保留已有配置。检查后台运行条件，用会话〈ID〉作为工作会话。任务结束一轮时检查，另每 10 分钟复查。先向我确认目标、只读判断会话和最大预算，确认后再启动。启动后验证实际运行状态。全部操作由你完成，不要让我输命令。
+请从 https://github.com/gordonzhy/watchdog 为当前项目安装 Watchdog 完整版，保留已有配置。检查后台运行条件，用会话〈ID〉作为工作会话。任务结束一轮时检查，另每 10 分钟复查。先向我确认目标、只读判断会话和最大预算，确认后再启动。启动后验证实际运行状态。全部操作由你完成，不要让我输命令。
 ```
 
 | 能力 | 纯提示词版 | 后台版 |

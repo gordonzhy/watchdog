@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.0-beta.1 — Unreleased
+## 0.1.0-beta.1 — 2027-01-01
 
-First public preview candidate for local Codex supervision.
+First public preview for local Codex supervision.
 
 - Install the standalone Markdown skill from the repository or release archive. Background supervision is opt-in.
 - Monitor turn boundaries, hold unchanged decisions and require separate worker and judge threads.
