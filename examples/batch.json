@@ -1,0 +1,18 @@
+[
+  {
+    "target": "<worker A UUID>",
+    "judge": "<dedicated judge UUID>",
+    "goal": "Complete local unit tests. Do not publish.",
+    "max_seconds": 3600,
+    "max_tokens": 2000000,
+    "max_nudges": 3
+  },
+  {
+    "target": "<worker B UUID>",
+    "judge": "<separate judge UUID>",
+    "goal": "Review the documentation and report broken links.",
+    "budget_mode": "time",
+    "max_seconds": 1800,
+    "max_nudges": 2
+  }
+]

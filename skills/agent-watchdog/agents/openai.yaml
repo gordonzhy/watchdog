@@ -1,0 +1,4 @@
+interface:
+  display_name: "Watchdog"
+  short_description: "Supervise local Codex tasks with budgets and evidence checks"
+  default_prompt: "Use $agent-watchdog to confirm my task and budget, then remind the worker only when authorized work remains."

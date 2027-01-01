@@ -1,0 +1,95 @@
+# Operator guide
+
+Commands here run from the skill directory. From a repository checkout first run `cd skills/agent-watchdog`. Requires Python 3.10+ on POSIX. Background installation and desktop notifications require macOS.
+
+## Before connecting
+
+```sh
+python3 --version
+codex --version
+codex app-server daemon version
+codex exec resume --help
+codex queue --help
+python3 -B scripts/watch.py list
+```
+
+Verify a running local server, remote resume by UUID via `unix://`, last-message output, and queue with `--resume`. Both threads must have a single unarchived local rollout in `$CODEX_HOME/sessions/YYYY/MM/DD/` or the default `~/.codex/sessions/`. The first record must identify the thread. The reader depends on Codex internal event formats. Database-only histories are unsupported.
+
+Use a separate idle judge dedicated to classification. With permission, open a clean directory and start `codex -s read-only -a never`. Ask it to reply only WAIT without tools. Obtain its session UUID from the host. Verify the actual restrictions and disable unrelated tools and plugins. The latest recorded turn context must show read-only, no sandbox network and approval policy never. Preflight checks cannot enforce the daemon's future behavior. If checks fail, investigate instead of loosening permissions.
+
+## First run
+
+Use real IDs and a measurable goal. In a trusted shell, keep sensitive data out of command history.
+
+```sh
+W=scripts/watch.py
+TARGET='worker-uuid'
+JUDGE='judge-uuid'
+GOAL='Complete the regression suite, record evidence and stop before publishing.'
+python3 -B "$W" init "$TARGET" --judge "$JUDGE" --goal "$GOAL" \
+  --max-nudges 3 --max-seconds 3600 --max-tokens 2000000
+python3 -B "$W" preview "$TARGET"
+python3 -B "$W" run "$TARGET"
+```
+
+Only init accepts configuration options. Existing configs are never overwritten. Preview may call the judge and consumes usage independently. Run prompts for explicit approval. To use a macOS LaunchAgent choose `install` instead of `run`. Install copies scripts to the private state directory and registers a per-user job. Verify `status` after launch. Use a second terminal for controls.
+
+## Budgets
+
+| Mode passed to init | Default tokens | Default wall time | Default attempts |
+| --- | ---: | ---: | ---: |
+| both (default) | 1,000,000,000 | 86,400 s | 20 |
+| tokens | 1,000,000,000 | off | 20 |
+| time | off | 86,400 s | 20 |
+
+Use --budget-mode with --max-tokens or --max-seconds for enabled dimensions. All modes cap attempts. Limits must be positive. The example above has the confirmation value `2000000:3600:3`. In automation, only pass the exact --confirm-budget value after the user approves it. A disabled dimension is represented by 0.
+
+The first authorized worker process establishes its baseline. Restarts and pauses preserve cumulative usage. Sleep and downtime count toward elapsed time. Token accounting uses the worker's total_tokens increase, including cached inputs, plus the judge's observed increase during each locked call. Other activity on the same judge can distort attribution. Missing or regressing usage blocks further reminders in token modes. Monitor changes at 50%, 80% and 95% in alerts.jsonl. Crossing several levels at once reports the highest. Add --notify to init for optional macOS notifications. Limits are checked at decision points. They cannot stop active work or impose a billing limit.
+
+## Evidence gates
+
+At init, add `--repo /path/to/repo` to require HEAD to advance to a strict descendant of its initial commit. This does not establish authorship. Add `--report /path/to/report.json --require unit --require review` to require a trusted producer to write fresh UTF-8 JSON, at most 1 MiB, after initialization.
+
+```json
+{
+  "target": "<worker UUID>",
+  "commit": "<full current HEAD when --repo is enabled>",
+  "checks": {"unit": true, "review": true}
+}
+```
+
+Only literal true passes. Watchdog never runs commands from reports. Keep the producer independent of the worker when verification matters. Changing a report can unlock a held decision even if the worker summary stays the same. A reminder still requires positive authorization.
+
+## Batch operation
+
+Run `python3 -B "$W" batch "$MANIFEST"` with a private JSON array of objects using init flag names with underscores, plus target. Use an array for require and a boolean for notify. Batch initializes sequentially. Earlier configs survive a later error. Check list before retrying. Approve and start workers separately. Shared judges serialize requests and retain history. Use them only within a single trust boundary.
+
+## Controls and recovery
+
+```sh
+python3 -B "$W" status "$TARGET"
+python3 -B "$W" report "$TARGET"
+python3 -B "$W" pause "$TARGET"
+python3 -B "$W" resume "$TARGET"
+python3 -B "$W" stop "$TARGET"
+```
+
+- Pause holds supervision across restarts. Resume requires confirmation and permits a fresh decision. If inactive, start again after updating the state.
+- Stop asks a foreground process to exit and unloads the managed LaunchAgent if present. Wait for active to become false. Already queued actions cannot be recalled.
+- To upgrade, stop the old job, update the checkout, preview and reinstall. Check for any separate hand-written jobs. Existing legacy configs in ~/.codex-thread-watch/ remain discoverable. New state is in ~/.agent-watchdog/ under the worker UUID.
+- Use reset only after an explicit request and a verified stop. It moves the task directory into a private archive. Do not use reset to bypass a limit.
+- Report shows status and the last 20 entries from each audit stream. Private audit files can contain identifiers. Do not post them publicly.
+
+## Troubleshooting
+
+| Status or symptom | Next check |
+| --- | --- |
+| judge-unsafe or judge-busy | Check the judge's actual permissions and most recent completed turn. The lock waits up to 30 seconds. |
+| tokens-unknown or judge-usage-unknown | Inspect local usage events and confirm attribution before resuming. Preserve spent amounts. |
+| WAIT, STALLED, repeated-report | Inspect remaining work and update evidence. Use resume only when there is new information or explicit authorization. |
+| evidence-required | Check target, modification time, test names, boolean values and full HEAD. |
+| queued-unconfirmed or queue-unknown | Check the real queue, lock ownership and worker history. Do not resend on a guess. |
+| active with stale heartbeat | Check the process and logs. Heartbeats normally update every 15 seconds and can pause during calls. Stale means over 300 seconds. |
+| No end event | Check for an interrupted task, changed file, incomplete line or records beyond the 16 MiB tail. Running workers are never force-killed. |
+
+If you have verified non-delivery and the user authorizes retry, stop first. Run `python3 -B "$W" retry "$TARGET" --verified-undelivered`, confirm limits and restart. This releases the current turn for re-evaluation without resetting attempts.

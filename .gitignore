@@ -1,0 +1,15 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+.ruff_cache/
+.pytest_cache/
+.coverage
+.env
+.env.*
+*.log
+*.jsonl
+.agent-watchdog/
+.codex/
+*.zip
+dist/

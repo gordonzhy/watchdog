@@ -1,0 +1,600 @@
+import json
+import os
+import plistlib
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+import watch
+
+
+class WatchTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        home = patch.dict(os.environ, HOME=str(self.root))
+        home.start()
+        self.addCleanup(home.stop)
+        self.path = self.root / "sample.jsonl"
+        self.cfg = {
+            "home": str(self.root),
+            "source": str(self.path),
+            "goal": "完成验收",
+            "judge": "judge",
+            "target": "work",
+            "cli": "codex",
+        }
+        folder = self.root / "sessions/2000/01/01"
+        folder.mkdir(parents=True, exist_ok=True)
+        self.judge = folder / "rollout-judge.jsonl"
+        self.judge.write_text(
+            json.dumps({"type": "session_meta", "payload": {"id": "judge"}})
+            + "\n"
+            + json.dumps(
+                {
+                    "type": "turn_context",
+                    "payload": {
+                        "sandbox_policy": {"type": "read-only"},
+                        "approval_policy": "never",
+                    },
+                }
+            )
+            + "\n"
+        )
+        with self.judge.open("a") as f:
+            print(
+                json.dumps(
+                    {
+                        "type": "event_msg",
+                        "payload": {
+                            "type": "task_complete",
+                            "turn_id": "judge0",
+                            "last_agent_message": "WAIT",
+                        },
+                    }
+                ),
+                file=f,
+            )
+        self.event("task_started")
+        self.event("task_complete", last_agent_message="还剩一项")
+
+    def event(self, kind, turn="a", **extra):
+        with self.path.open("a") as stream:
+            print(
+                json.dumps(
+                    {
+                        "type": "event_msg",
+                        "payload": dict(type=kind, turn_id=turn, **extra),
+                    }
+                ),
+                file=stream,
+            )
+
+    def test_silent(self):
+        with patch.object(watch, "classify") as classify:
+            for kind in ("task_started", "turn_aborted"):
+                self.event(kind)
+                self.assertEqual(watch.check(self.cfg, self.root), kind)
+            self.event("task_complete", last_agent_message="还剩一项")
+            self.assertEqual(watch.check(self.cfg, self.root), "repeated-report")
+            classify.assert_not_called()
+
+    def test_partial(self):
+        with self.path.open("rb") as stream:
+            stream.seek(0, 2)
+            with self.path.open("ab") as out:
+                out.write(b'{"type":"event_msg","payload":{"type":"task_')
+                out.flush()
+                self.assertFalse(watch.changed(stream))
+                self.assertEqual(watch.snapshot(self.path)[0], "partial")
+                out.write(b'complete"}}\n')
+            self.assertTrue(watch.changed(stream))
+            self.assertFalse(watch.changed(stream))
+
+    def test_preview_reuses_judge(self):
+        def fake(args, **kw):
+            self.assertEqual(args[1:5], ["exec", "resume", "--remote", "unix://"])
+            self.assertEqual(args[-2:], ["judge", "-"])
+            Path(args[6]).write_text("GO")
+
+        with patch.object(watch.subprocess, "run", side_effect=fake) as cmd:
+            for _ in range(2):
+                self.assertEqual(watch.check(self.cfg, self.root, True), "preview-GO")
+            self.assertEqual(cmd.call_count, 2)
+        self.assertFalse((self.root / "last").exists())
+
+    def test_race(self):
+        def advance(*args):
+            self.event("task_started", "b")
+            return "GO"
+
+        with (
+            patch.object(watch, "classify", side_effect=advance),
+            patch.object(watch.subprocess, "run") as cmd,
+        ):
+            self.assertEqual(watch.check(self.cfg, self.root), "changed")
+            cmd.assert_not_called()
+
+    def test_decisions(self):
+        with patch.object(watch.subprocess, "run") as cmd:
+            for answer, expected in [
+                ("WAIT", "WAIT"),
+                ("GO!", "invalid-answer"),
+                ("DONE", "DONE"),
+            ]:
+                self.event("task_complete", answer, last_agent_message=answer)
+                with patch.object(watch, "classify", return_value=answer):
+                    self.assertEqual(watch.check(self.cfg, self.root), expected)
+            cmd.assert_not_called()
+        self.assertTrue((self.root / "done").exists())
+
+    def test_queue_and_ack(self):
+        with (
+            patch.object(watch, "classify", return_value="GO"),
+            patch.object(watch.subprocess, "run") as cmd,
+            patch.object(
+                watch.time,
+                "sleep",
+                side_effect=lambda _: self.event("task_started", "b"),
+            ),
+        ):
+            cmd.return_value.returncode = 0
+            self.assertEqual(watch.check(self.cfg, self.root), "started")
+            self.assertEqual(cmd.call_args.args[0][1:4], ["queue", "--thread", "work"])
+
+    def test_ambiguous_delivery(self):
+        with (
+            patch.object(watch, "classify", return_value="GO"),
+            patch.object(watch.subprocess, "run") as cmd,
+            patch.object(watch.time, "sleep"),
+        ):
+            cmd.return_value.returncode = 0
+            self.assertEqual(watch.check(self.cfg, self.root), "queued-unconfirmed")
+            self.assertEqual(watch.check(self.cfg, self.root), "queue-unknown")
+            cmd.assert_called_once()
+
+    def test_setup(self):
+        ids = [str(uuid.uuid4()) for _ in range(2)]
+        folder = self.root / "sessions/2000/01/01"
+        folder.mkdir(parents=True, exist_ok=True)
+        for tid in ids:
+            (folder / ("rollout-" + tid + ".jsonl")).write_text(
+                self.judge.read_text().replace("judge", tid)
+            )
+        with (
+            patch.dict(os.environ, HOME=str(self.root), CODEX_HOME=str(self.root)),
+            patch.object(watch.shutil, "which", return_value="/bin/codex"),
+            patch.object(
+                watch.sys,
+                "argv",
+                ["watch", "init", ids[0], "--judge", ids[1], "--goal", "验收"],
+            ),
+        ):
+            watch.main()
+            with self.assertRaises(FileExistsError):
+                watch.main()
+            root = self.root / ".agent-watchdog" / ids[0]
+            cfg = json.loads((root / "config.json").read_text())
+            self.assertEqual(cfg["judge"], ids[1])
+            self.assertEqual(watch.policy.limits(cfg), (1_000_000_000, 86400, 20))
+            agent = plistlib.loads(
+                plistlib.dumps(watch.agent(root, "demo", self.root, cfg))
+            )
+            self.assertEqual(agent["ProgramArguments"][-2:], ["run", ids[0]])
+            self.assertFalse(agent["KeepAlive"]["SuccessfulExit"])
+
+    def test_modes_and_confirmation(self):
+        policy = watch.policy
+        with (
+            patch("builtins.print"),
+            patch.object(watch.sys.stdin, "isatty", return_value=False),
+        ):
+            self.assertFalse(policy.confirm(self.cfg, None))
+            self.assertFalse(policy.confirm(self.cfg, "100:20:3"))
+            self.assertTrue(policy.confirm(self.cfg, "1000000000:86400:20"))
+            self.cfg.update(budget_mode="time", max_seconds=60)
+            self.assertEqual(policy.limits(self.cfg), (0, 60, 20))
+            self.cfg.update(budget_mode="tokens", max_tokens=200)
+            self.assertEqual(policy.limits(self.cfg), (200, 0, 20))
+            with self.assertRaises(ValueError):
+                policy.limits({**self.cfg, "max_tokens": 0})
+
+    def test_prompt_requires_positive_response(self):
+        with (
+            patch("builtins.print"),
+            patch.object(watch.sys.stdin, "isatty", return_value=True),
+            patch("builtins.input", side_effect=["", "n", "确认"]),
+        ):
+            self.assertFalse(watch.policy.confirm(self.cfg, None))
+            self.assertFalse(watch.policy.confirm(self.cfg, None))
+            self.assertTrue(watch.policy.confirm(self.cfg, None))
+
+    def test_budget_start_and_resume(self):
+        self.cfg.update(budget_mode="both", since=1)
+        self.event("token_count", info={"total_token_usage": {"total_tokens": 700}})
+        with patch.object(watch.time, "time", return_value=100):
+            watch.policy.activate(self.cfg, self.root, preview=True)
+            self.assertFalse((self.root / "baseline.json").exists())
+            first = watch.policy.activate(self.cfg, self.root)
+        self.event("token_count", info={"total_token_usage": {"total_tokens": 800}})
+        again = watch.policy.activate(self.cfg, self.root)
+        self.assertEqual(first, again)
+        self.assertEqual(again["started"], 100)
+        self.assertEqual(again["baseline_tokens"], 700)
+        with patch.object(watch.time, "time", return_value=86500):
+            self.assertEqual(watch.policy.budget(again, {}), "limit-time")
+
+    def test_time_only_without_usage(self):
+        self.cfg.update(since=1, budget_mode="both")
+        with self.assertRaises(ValueError):
+            watch.policy.activate(self.cfg, self.root)
+        self.cfg.update(budget_mode="time")
+        cfg = watch.policy.activate(self.cfg, self.root)
+        self.assertIsNone(watch.policy.budget(cfg, {}))
+
+    def test_budget_during_decision(self):
+        self.cfg.update(max_seconds=30, since=1)
+        with (
+            patch.object(watch.time, "time", side_effect=[2, 31]),
+            patch.object(watch, "classify", return_value="GO"),
+            patch.object(watch.subprocess, "run") as cmd,
+        ):
+            self.assertEqual(watch.check(self.cfg, self.root), "limit-time")
+            cmd.assert_not_called()
+
+    def test_migration(self):
+        self.cfg.update(since=1, max_tokens=None, max_seconds=None)
+        self.event("token_count", info={"total_token_usage": {"total_tokens": 700}})
+        with patch.object(watch.time, "time", return_value=101):
+            cfg = watch.policy.activate(self.cfg, self.root)
+        self.assertEqual(cfg["started"], 101)
+        self.assertEqual(cfg["max_seconds"], 86400)
+        self.assertEqual(cfg["max_tokens"], 1000000000)
+
+    def test_budget_limits(self):
+        self.cfg.update(since=0, max_seconds=1)
+        with patch.object(watch, "classify") as judge:
+            self.assertEqual(watch.check(self.cfg, self.root), "limit-time")
+            self.cfg.update(max_seconds=None, max_tokens=100, baseline_tokens=200)
+            self.assertEqual(watch.check(self.cfg, self.root), "tokens-unknown")
+            self.event("token_count", info={"total_token_usage": {"total_tokens": 300}})
+            self.assertEqual(watch.check(self.cfg, self.root), "limit-tokens")
+            judge.assert_not_called()
+
+    def test_attempts_survive_restart(self):
+        self.cfg.update(max_nudges=1)
+        watch.policy.save(self.root / "progress.json", {"count": 1})
+        with (
+            patch.object(watch, "classify", return_value="GO"),
+            patch.object(watch.subprocess, "run") as cmd,
+        ):
+            self.assertEqual(watch.check(self.cfg, self.root), "limit-nudges")
+            cmd.assert_not_called()
+
+    def test_cycle(self):
+        report = watch.snapshot(self.path)[1]
+        fp = watch.policy.fingerprint({**report, "proof": {}})
+        watch.policy.save(self.root / "progress.json", {"recent": [fp, "other"]})
+        with patch.object(watch, "classify") as judge:
+            self.assertEqual(watch.check(self.cfg, self.root), "stalled")
+            judge.assert_not_called()
+
+    def test_evidence(self):
+        report = self.root / "accept.json"
+        self.cfg.update(report=str(report), require=["unit", "review"], since=0)
+        with patch.object(watch, "classify", return_value="DONE"):
+            for target, value in [
+                ("work", "true"),
+                ("wrong", True),
+                ("work", False),
+                ("work", True),
+            ]:
+                watch.policy.save(
+                    report,
+                    {"target": target, "checks": {"unit": True, "review": value}},
+                )
+                expected = (
+                    "DONE"
+                    if target == "work" and value is True
+                    else "evidence-required"
+                )
+                self.assertEqual(watch.check(self.cfg, self.root), expected)
+
+    def test_commit_gate(self):
+        report = self.root / "report.json"
+        self.cfg.update(
+            report=str(report), require=["unit"], repo="repo", base="a", since=0
+        )
+        watch.policy.save(
+            report, {"target": "work", "checks": {"unit": True}, "commit": "b"}
+        )
+        with (
+            patch.object(watch.policy, "head", side_effect=["a", "c", "b", "b"]),
+            patch.object(watch.subprocess, "run") as git,
+        ):
+            git.return_value.returncode = 0
+            for expected in [False, False, True, False]:
+                self.assertEqual(
+                    watch.policy.accepted(watch.policy.evidence(self.cfg)), expected
+                )
+                if expected:
+                    git.return_value.returncode = 1
+
+    def test_cancel_does_not_require_acceptance(self):
+        self.cfg.update(report=str(self.root / "absent"), require=["unit"], since=0)
+        with patch.object(watch, "classify", return_value="CANCEL"):
+            self.assertEqual(watch.check(self.cfg, self.root), "CANCEL")
+
+    def test_alert_dedup(self):
+        with (
+            patch.object(watch.subprocess, "run") as cmd,
+            patch.object(watch.sys, "platform", "darwin"),
+        ):
+            for status in ["WAIT", "WAIT", "started", "WAIT"]:
+                watch.policy.record(self.root, {"notify": True}, status)
+            self.assertEqual(cmd.call_count, 2)
+            self.assertEqual(
+                len((self.root / "alerts.jsonl").read_text().splitlines()), 2
+            )
+
+    def test_multi_target_list(self):
+        for name, ident in [(".codex-thread-watch", "old"), (".agent-watchdog", "new")]:
+            root = self.root / name / ident
+            root.mkdir(parents=True)
+            watch.policy.save(root / "config.json", {"judge": "shared"})
+            self.assertEqual(watch.policy.directory(ident), root)
+        with patch("builtins.print") as out:
+            watch.policy.overview()
+            self.assertEqual(
+                {json.loads(call.args[0])["target"] for call in out.call_args_list},
+                {"old", "new"},
+            )
+
+    def test_pause_from_steering_and_resume(self):
+        with self.path.open("a") as out:
+            print(
+                json.dumps(
+                    {
+                        "type": "response_item",
+                        "payload": {
+                            "type": "function_call_output",
+                            "name": "send_message_to_thread",
+                            "output": "<codex_delegation><input>暂停，等我通知</input></codex_delegation>",
+                        },
+                    }
+                ),
+                file=out,
+            )
+        self.event("task_complete", "b", last_agent_message="阶段结束")
+        with patch.object(watch, "classify", return_value="GO") as judge:
+            for _ in range(2):
+                self.assertEqual(watch.check(self.cfg, self.root), "paused")
+            judge.assert_not_called()
+            self.assertTrue((self.root / "pause").exists())
+
+    def test_wait_not_rejudged(self):
+        with patch.object(watch, "classify", side_effect=["WAIT", "GO"]) as judge:
+            for _ in range(2):
+                self.assertEqual(watch.check(self.cfg, self.root), "WAIT")
+            judge.assert_called_once()
+
+    def test_changed_proof_same_summary(self):
+        report = self.root / "accept.json"
+        self.cfg.update(report=str(report), require=["unit"], since=0)
+        with patch.object(watch, "classify", return_value="DONE"):
+            self.assertEqual(watch.check(self.cfg, self.root), "evidence-required")
+            self.event("task_complete", "b", last_agent_message="还剩一项")
+            watch.policy.save(report, {"target": "work", "checks": {"unit": True}})
+            self.assertEqual(watch.check(self.cfg, self.root), "DONE")
+
+    def test_bad_cli(self):
+        with patch("sys.stderr"):
+            for option in [
+                ["--notify"],
+                ["--interval", "1"],
+                ["--report", "missing", "--require", "unit"],
+            ]:
+                with self.assertRaises(SystemExit):
+                    watch.main(["run", str(uuid.uuid4()), *option])
+
+    def test_invalid_latest_token_event(self):
+        self.event("token_count", info={"total_token_usage": {"total_tokens": 500}})
+        self.event("token_count", info=None)
+        self.assertIsNone(watch.policy.tokens(self.path))
+
+    def test_judge_budget(self):
+        self.cfg.update(max_tokens=100, baseline_tokens=50)
+        self.event("token_count", info={"total_token_usage": {"total_tokens": 140}})
+
+        def judge(cfg, sample):
+            sample["judge_delta"] = 10
+            return "GO"
+
+        with (
+            patch.object(watch, "classify", side_effect=judge),
+            patch.object(watch.adapter, "deliver") as send,
+        ):
+            self.assertEqual(watch.check(self.cfg, self.root), "limit-tokens")
+            send.assert_not_called()
+
+    def test_retry_only_before_spawn(self):
+        with (
+            patch.object(watch, "classify", return_value="GO"),
+            patch.object(
+                watch.adapter,
+                "deliver",
+                side_effect=[FileNotFoundError(), PermissionError(), 1],
+            ) as send,
+            patch.object(watch.time, "sleep"),
+        ):
+            self.assertEqual(watch.check(self.cfg, self.root), "queue-unknown")
+            self.assertEqual(watch.check(self.cfg, self.root), "queue-unknown")
+            self.assertEqual(send.call_count, 3)
+            self.assertEqual(watch.policy.load(self.root / "progress.json")["count"], 3)
+
+    def test_failed_spawn_exhausted(self):
+        with (
+            patch.object(watch, "classify", return_value="GO"),
+            patch.object(
+                watch.adapter, "deliver", side_effect=FileNotFoundError()
+            ) as send,
+            patch.object(watch.time, "sleep"),
+        ):
+            self.assertEqual(watch.check(self.cfg, self.root), "queue-error-review")
+            self.assertEqual(send.call_count, 3)
+            self.assertEqual(
+                watch.policy.load(self.root / "progress.json")["delivery"], "FAILED"
+            )
+
+    def test_block_unsafe_judge(self):
+        self.judge.write_text(
+            self.judge.read_text().replace("read-only", "danger-full-access")
+        )
+        with patch.object(watch.subprocess, "run") as cmd:
+            self.assertEqual(watch.check(self.cfg, self.root), "judge-unsafe")
+            cmd.assert_not_called()
+
+    def test_lock_timeout(self):
+        with (
+            (self.root / "lock").open("a") as lock,
+            (self.root / "lock").open("a") as other,
+        ):
+            watch.adapter.acquire(lock, 0)
+            with self.assertRaises(TimeoutError):
+                watch.adapter.acquire(other, 0)
+
+    def test_thresholds(self):
+        self.cfg.update(since=1, budget_mode="time")
+        watch.policy.save(self.root / "config.json", self.cfg)
+        cfg = watch.policy.activate(self.cfg, self.root)
+        for count in (10, 10, 16, 19, 20):
+            watch.policy.save(self.root / "progress.json", {"count": count})
+            watch.policy.thresholds(self.root, cfg)
+        self.assertEqual(
+            [
+                json.loads(l)["status"]
+                for l in (self.root / "alerts.jsonl").read_text().splitlines()
+            ],
+            ["budget-50%", "budget-80%", "budget-95%"],
+        )
+
+    def test_monitor_partial_start_and_stop(self):
+        self.cfg.update(budget_mode="time", since=1, interval=600)
+        watch.policy.save(self.root / "config.json", self.cfg)
+        with self.path.open("ab") as f:
+            f.write(b'{"type":"event_msg","pay')
+        events = []
+
+        def advance(_):
+            events.append(watch.policy.load(self.root / "status.json")["status"])
+            if len(events) == 1:
+                with self.path.open("ab") as f:
+                    f.write(
+                        b'load":{"type":"task_complete","turn_id":"b","last_agent_message":"finish"}}\n'
+                    )
+            else:
+                (self.root / "stop").touch()
+
+        with (
+            patch.object(watch.time, "sleep", side_effect=advance),
+            patch.object(watch, "classify", return_value="WAIT"),
+        ):
+            watch.monitor(self.cfg, self.root)
+        self.assertEqual(events, ["partial", "WAIT"])
+        self.assertFalse(watch.policy.running(self.root))
+
+    def cli_fixture(self):
+        tid = str(uuid.uuid4())
+        judge = str(uuid.uuid4())
+        home = self.root / ".codex"
+        folder = home / "sessions/2000/01/01"
+        folder.mkdir(parents=True)
+        for key in (tid, judge):
+            (folder / f"rollout-{key}.jsonl").write_text(
+                self.judge.read_text().replace("judge", key)
+            )
+        manifest = self.root / "manifest.json"
+        watch.policy.save(
+            manifest,
+            [{"target": tid, "judge": judge, "goal": "finish", "budget_mode": "time"}],
+        )
+        with (
+            patch.object(watch.shutil, "which", return_value="/bin/codex"),
+            patch.dict(os.environ, CODEX_HOME=str(home)),
+        ):
+            watch.main(["batch", str(manifest)])
+        return tid, watch.policy.directory(tid)
+
+    def test_bootstrap_failure_no_baseline(self):
+        tid, root = self.cli_fixture()
+        with (
+            patch.dict(os.environ, CODEX_HOME=str(self.root / ".codex")),
+            patch.object(watch.sys, "platform", "darwin"),
+            patch.object(
+                watch.subprocess,
+                "run",
+                side_effect=watch.subprocess.CalledProcessError(1, "launchctl"),
+            ),
+            self.assertRaises(watch.subprocess.CalledProcessError),
+        ):
+            watch.main(["install", tid, "--confirm-budget", "0:86400:20"])
+        self.assertFalse((root / "baseline.json").exists())
+
+    def test_control_cli(self):
+        tid, root = self.cli_fixture()
+        with patch.dict(os.environ, CODEX_HOME=str(self.root / ".codex")):
+            watch.main(["pause", tid])
+            self.assertEqual(watch.sup.control(root), "paused")
+            watch.main(["resume", tid, "--confirm-budget", "0:86400:20"])
+            self.assertIsNone(watch.sup.control(root))
+            watch.main(["stop", tid])
+            self.assertEqual(watch.sup.control(root), "stopped")
+            watch.main(["reset", tid])
+            self.assertFalse(root.exists())
+            self.assertTrue(list((root.parent / "archive").glob("*/config.json")))
+
+    def test_recovery_preserves_budget(self):
+        tid, root = self.cli_fixture()
+        cfg = watch.policy.load(root / "config.json")
+        _, data = watch.snapshot(Path(cfg["source"]))
+        watch.policy.save(
+            root / "progress.json",
+            {"turn": data["turn"], "count": 2, "delivery": "UNKNOWN"},
+        )
+        with patch.dict(os.environ, CODEX_HOME=str(self.root / ".codex")):
+            watch.main(
+                [
+                    "retry",
+                    tid,
+                    "--verified-undelivered",
+                    "--confirm-budget",
+                    "0:86400:20",
+                ]
+            )
+        saved = watch.policy.load(root / "progress.json")
+        self.assertEqual(saved["count"], 2)
+        self.assertNotIn("turn", saved)
+        self.assertEqual(saved["delivery"], "RETRY_APPROVED")
+
+    def test_approval_and_fingerprint(self):
+        _, root = self.cli_fixture()
+        cfg = watch.policy.load(root / "config.json")
+        args = watch.agent(root, "label", self.root, cfg)["ProgramArguments"][2:]
+        cfg["goal"] = "different goal"
+        watch.policy.save(root / "config.json", cfg)
+        with (
+            patch.dict(os.environ, CODEX_HOME=str(self.root / ".codex")),
+            patch.object(watch, "monitor") as mon,
+        ):
+            watch.main(args)
+            mon.assert_not_called()
+        self.assertEqual(
+            watch.policy.load(root / "status.json")["status"], "configuration-changed"
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

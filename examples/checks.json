@@ -1,0 +1,8 @@
+{
+  "target": "<worker UUID>",
+  "commit": "<full HEAD SHA if --repo is enabled>",
+  "checks": {
+    "unit": true,
+    "review": false
+  }
+}
